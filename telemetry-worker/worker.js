@@ -28,6 +28,9 @@ const POW_TTL = 600;        // seconds a challenge stays valid
 const POW_FUTURE = 60;      // clock skew tolerated for a challenge stamped in the future
 const POW_RE = /^(\d{9,12})\.(\d{1,2})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
 const REPLAY_WINDOW = 6 * 3600; // an identical ping for the same device inside this window is acknowledged without a write
+// A changed payload for a device that was written this recently is acknowledged without a write: one proof of work is good
+// for ten minutes, and replaying it with a new payload each time would otherwise write every time.
+const MIN_REWRITE = 600;
 const DEFAULT_POW_BITS = 18;
 const DEFAULT_MAX_NEW_DEVICES = 10000; // free D1 allows 100k rows written a day; a new device costs about 5
 // OS users recorded for one device. One solved proof of work covers a device for ten minutes, so without a cap a
@@ -228,17 +231,17 @@ async function handle(request, env) {
       let userId = clean.level === 'standard' ? await rehash(env.PEPPER, `u:${raw.userId}`) : null;
       const existing = await env.DB.prepare('SELECT last_seen, payload FROM devices WHERE device_id = ?1').bind(deviceId).first();
       const user = userId === null ? null : await env.DB.prepare('SELECT last_seen FROM users WHERE user_id = ?1').bind(userId).first();
-      // A user beyond the per-device cap is not recorded; the device still is.
-      if (userId !== null && !user && existing) {
-        const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE device_id = ?1').bind(deviceId).first();
-        if (n >= MAX_USERS_PER_DEVICE) userId = null;
-      }
       // Replaying one valid ping must not burn the daily D1 write budget: an identical payload for a device that
       // reported in the last few hours is acknowledged without a write. A different OS user on the same machine has
       // the same payload but needs its own row, so a standard ping is only skipped when that user's own row is as
       // recent (another user's pings keep the device recent).
       if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload
           && (userId === null || (user && now - user.last_seen < REPLAY_WINDOW))) {
+        return json({ ok: true, unchanged: true });
+      }
+      // Turning the level down to minimal is never held back: it is what takes the wider data out.
+      if (existing && now - existing.last_seen < MIN_REWRITE && existing.payload !== payload
+          && !(clean.level === 'minimal' && JSON.parse(existing.payload).level !== 'minimal')) {
         return json({ ok: true, unchanged: true });
       }
       const statements = [];
@@ -255,8 +258,10 @@ async function handle(request, env) {
       );
       // A minimal ping carries no user id, so no users row is written for it.
       if (userId !== null) {
-        statements.push(env.DB.prepare('INSERT INTO users (user_id, device_id, last_seen) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET last_seen = ?3')
-          .bind(userId, deviceId, now));
+        // A user beyond the per-device cap is not recorded; the device still is. Counted in the same statement: a count read
+        // beforehand let concurrent pings all pass the cap.
+        statements.push(env.DB.prepare('INSERT INTO users (user_id, device_id, last_seen) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM users WHERE user_id = ?1) OR (SELECT COUNT(*) FROM users WHERE device_id = ?2) < ?4 ON CONFLICT(user_id) DO UPDATE SET last_seen = ?3')
+          .bind(userId, deviceId, now, MAX_USERS_PER_DEVICE));
       }
       await env.DB.batch(statements);
       return json({ ok: true });

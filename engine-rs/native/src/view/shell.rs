@@ -103,6 +103,8 @@ fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
         app_id: Some("adam-native".into()),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_background: window_background(),
+        // Narrower than this the search box runs into the buttons at the top right.
+        window_min_size: Some(size(px_raw(700.), px_raw(480.))),
         // Windows' own title bar is solid: `caption` draws a see-through one.
         #[cfg(windows)]
         titlebar: Some(gpui::TitlebarOptions { appears_transparent: true, ..Default::default() }),
@@ -458,7 +460,7 @@ impl App {
             playing: n.playing,
             pos_ms: n.live_pos(),
             len_ms: n.len_ms,
-            loved: Some(self.loved.get(&n.id).copied().unwrap_or(false)),
+            loved: Some(self.is_loved_id(&n.id)),
             shuffle: self.shuffle,
             repeat: self.repeat,
             volume: self.volume,

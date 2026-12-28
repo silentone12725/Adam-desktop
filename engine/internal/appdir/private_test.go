@@ -17,6 +17,9 @@ func TestPrivateTempIsOwnerOnly(t *testing.T) {
 	if runtime.GOOS != "windows" && !privateDir(dir) {
 		t.Fatalf("%s is not private", dir)
 	}
+	if again, err := PrivateTemp(); err != nil || again != dir {
+		t.Fatalf("a second call gave %q, want the same %q (err=%v)", again, dir, err)
+	}
 }
 
 func TestPrivateTempRefusesAnotherUsersDirectory(t *testing.T) {

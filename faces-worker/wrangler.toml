@@ -19,5 +19,13 @@ namespace_id = "1003"
   limit = 60
   period = 60
 
+# Uploads only.
+[[ratelimits]]
+name = "RL_POST"
+namespace_id = "1004"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
 [triggers]
 crons = []   # clears the daily job an earlier version had

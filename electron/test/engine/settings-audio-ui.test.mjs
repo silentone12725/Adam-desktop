@@ -451,3 +451,14 @@ test('Backup saves a file and restores one, reporting failures', async () => {
     await pick('ok'); assert.match(text(wrap), /Restore failed: parse/);
     await button(wrap, 'Back up…').onclick(); assert.match(text(wrap), /Backup failed: disk/);
 });
+
+test('a pending save keeps the target its bands were loaded for', async () => {
+    const f = engine({ 'GET /eq': { mode: 'manual', bands: [], manual: { preamp: 0, bands: [band] } }, 'GET /eq/devices/d2': { alias: 'Two', settings: { preamp: 1, bands: [] } }, 'PUT /eq': {}, 'PUT /eq/devices/d2': {} });
+    const wrap = mount(buildEqSection({ ENGINE, fetchFn: f }));
+    await flush();
+    all(wrap, (e) => e.tagName === 'INPUT' && e.type === 'number')[0].oninput(); // edit the manual EQ
+    eqEditor.set('d2'); await flush();                                           // switch before the save fires
+    mock.timers.tick(350); await flush();
+    assert.equal(f.find('PUT /eq/devices/d2').length, 0, 'the other device is not overwritten');
+    assert.deepEqual(f.find('PUT /eq')[0].body.bands, [band]);
+});

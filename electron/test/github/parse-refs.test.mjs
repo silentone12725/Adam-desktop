@@ -95,3 +95,17 @@ test('the parser is linear on pathological input', () => {
     links('> ' + 'a'.repeat(200000));
     assert.ok(Date.now() - t < 2000, 'took ' + (Date.now() - t) + ' ms');
 });
+
+test('every line of a fenced block is ignored, and only the block', () => {
+    assert.deepEqual(links('```\nlog line\nfixes #7\n```\nFixes #8'), ['fix:8']);
+    assert.deepEqual(links('~~~text\n\nfixes #7\n~~~\nRefs #8'), ['ref:8']);
+    assert.deepEqual(links('```\n```\nFixes #8'), ['fix:8'], 'an empty block');
+    assert.deepEqual(links('````\n```\nfixes #7\n````\nFixes #8'), ['fix:8'], 'a shorter fence does not close');
+    assert.deepEqual(links('```\nfirst\nfixes #7'), [], 'never closed');
+});
+
+test('inline code delimited by several backticks is ignored', () => {
+    assert.deepEqual(links('``fixes #7`` and Fixes #8'), ['fix:8']);
+    assert.deepEqual(links('``a ` fixes #7``'), []);
+    assert.deepEqual(links('```fixes #7``` then\nFixes #8'), ['fix:8'], 'not a fence: it closes on the same line');
+});

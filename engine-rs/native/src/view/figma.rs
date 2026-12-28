@@ -563,23 +563,13 @@ fn action_pill(parts: &[(&'static str, Option<&'static str>)], menu: Option<&Ite
     row
 }
 
-fn search_pill(label: &'static str) -> Div {
-    glass(40.)
-        .w(px(210.))
-        .h(px(32.))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(icon("search", 13., white(0.6)))
-        .child(div().text_size(px(12.)).text_color(white(0.4)).child(crate::i18n::tr(label)))
-}
+/// Adding to a playlist is not built yet: the menu does not offer it until it is.
+const ADD_TO_PLAYLIST: bool = false;
 
-/// Column name and width; 0 means the column shares the leftover width.
-/// The narrowest page on which Local Files shows its title beside its buttons and the search box.
-const LOCAL_TITLED: f32 = 790.;
 /// Below this window width the sidebar starts hidden.
 pub(super) const NARROW: f32 = 900.;
+/// The narrowest page on which Local Files shows its title beside its buttons and the search box.
+const LOCAL_TITLED: f32 = 790.;
 
 /// The Search bar's room: the pill's width, whether it can sit in the middle of the bar, and whether the scope toggle
 /// fits beside it. The pill shrinks (down to 150 px) before the toggle is dropped, so the two never overlap.
@@ -1551,7 +1541,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                                 if let Some(t) = target.clone() {
                                     app.open(t, cx);
                                 } else if let Some(u) = &url {
-                                    let _ = std::process::Command::new("xdg-open").arg(u).spawn();
+                                    let _ = crate::links::open_web(u);
                                 }
                             })),
                     );
@@ -1609,7 +1599,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                                 .id(("tall", index * 1000 + n))
                                 .cursor_pointer()
                                 .on_click(move |_, _, _| {
-                                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                                    let _ = crate::links::open_web(&url);
                                 })
                                 .into_any_element(),
                             (None, None) => t.into_any_element(),
@@ -1859,7 +1849,6 @@ impl App {
                     .font_weight(FontWeight::BOLD)
                     .child(crate::i18n::tr(label)),
             )
-            .child(div().font_weight(FontWeight::MEDIUM).child(crate::i18n::tr("Edit")))
             .child(
                 div()
                     .w(px(24.))
@@ -2913,7 +2902,7 @@ impl App {
         let now_id = self.now.as_ref().map(|n| n.id.clone());
         let loved = now_id
             .as_ref()
-            .is_some_and(|id| self.loved.get(id).copied().unwrap_or(false));
+            .is_some_and(|id| self.is_loved_id(id));
         let muted = self.muted;
         let extras = div()
             .flex()
@@ -2941,7 +2930,7 @@ impl App {
                     ))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         if let Some(id) = app.now.as_ref().map(|n| n.id.clone()) {
-                            let now = !app.loved.get(&id).copied().unwrap_or(false);
+                            let now = !app.is_loved_id(&id);
                             app.toggle_love(id, now, cx);
                         }
                     })),
@@ -4071,7 +4060,7 @@ impl App {
                 list = list.child(rule());
             }
             let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
-            if addable {
+            if addable && ADD_TO_PLAYLIST {
                 let flip = x + 224. * 2. > self.view_w;
                 // Where the Add row sits (the menu's top is a guess until all rows exist), and the submenu's top
                 // so that its 350 px stays inside the window.
@@ -4391,18 +4380,15 @@ impl App {
                                 && it
                                     .as_ref()
                                     .is_some_and(|i| self.now.as_ref().is_some_and(|n| n.id == i.id && n.playing));
-                            let pill = if live_station {
-                                let (glyph, label) = if on_air { ("pause", "Pause") } else { ("play", "Play") };
-                                div().child(play_pill(glyph, label))
-                            } else {
-                                div()
-                                    .flex()
-                                    .gap(px(8.))
-                                    .child(play_pill("play", "Play"))
-                                    .child(action_pill(&[("shuffle", None)], None, cx))
-                            };
-                            pill.id("album-play")
+                            let main = div()
+                                .id("album-play")
+                                .debug_selector(|| "album-play".into())
                                 .cursor_pointer()
+                                .child(if live_station && on_air {
+                                    play_pill("pause", "Pause")
+                                } else {
+                                    play_pill("play", "Play")
+                                })
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     let Some(it) = &it else { return };
                                     if live_station && app.now.as_ref().is_some_and(|n| n.id == it.id) {
@@ -4410,25 +4396,34 @@ impl App {
                                     } else {
                                         app.play_item(it, cx);
                                     }
-                                }))
+                                }));
+                            // Shuffle: one of the listed songs, with the rest in a random order after it.
+                            let songs: Vec<Item> = tracks.map(|t| t.items.clone()).unwrap_or_default();
+                            let shuffle = (!live_station).then(|| {
+                                action_pill(&[("shuffle", None)], None, cx)
+                                    .id("album-shuffle")
+                                    .debug_selector(|| "album-shuffle".into())
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        let nanos = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map_or(0, |d| d.subsec_nanos() as usize);
+                                        if let Some(it) = songs.get(nanos % songs.len().max(1)) {
+                                            app.shuffle = true;
+                                            app.shuffle_trail.clear();
+                                            app.up_next.clear();
+                                            app.play_item(it, cx);
+                                        }
+                                    }))
+                            });
+                            div().flex().gap(px(8.)).child(main).children(shuffle)
                         })
                         .child(action_pill(
-                            &[("star", None), ("download", None), ("dots", None)],
+                            &[("download", None), ("dots", None)],
                             head.and_then(|h| h.items.first()),
                             cx,
                         )),
                 )
-                .child(if live_station {
-                    div()
-                } else if playlist {
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(action_pill(&[("sort", None), ("filter", None)], None, cx))
-                        .child(search_pill("Search Playlist"))
-                } else {
-                    div().child(search_pill("Search Album"))
-                }),
         );
         if let Some(t) = tracks.filter(|_| !live_station) {
             let mut list = div().relative().flex().flex_col().w_full();
@@ -4923,6 +4918,7 @@ impl App {
                 if let Some(it) = songs.get(nanos % songs.len().max(1)) {
                     app.shuffle = true;
                     app.shuffle_trail.clear();
+                    app.up_next.clear();
                     app.play_item(it, cx);
                 }
             }));
@@ -5244,7 +5240,7 @@ impl App {
                                     .truncate()
                                     .child(it.subtitle.clone().unwrap_or_default()),
                             )
-                            .on_click(cx.listener(move |app, _, _, cx| app.start_track(&it2, cx))),
+                            .on_click(cx.listener(move |app, _, _, cx| app.play_again(&it2, cx))),
                     );
                 }
             }

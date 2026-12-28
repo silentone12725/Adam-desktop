@@ -11,7 +11,7 @@
   6. NSIS installer         electron-builder --win
 
   Nightly (lossless on Windows): pass -HybrisDir, a libhybris-win build directory holding libhybris-core.dll and
-  hybris-linker\q.so. They are packed next to libdrm_client.dll (q.so replaces drm\hybris-linker\q.so for the
+  hybris-linker\q.so. They are packed next to libdrm_client.dll (q.so takes the place of drm\hybris-linker\q.so in the
   build and is restored afterwards). Apple's FairPlay libraries are downloaded by the app on first launch.
   Without -HybrisDir the installer is the release one: the DRM DLL is built but the Android runtime is not shipped.
 
@@ -57,10 +57,6 @@ $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..").Path
 $Electron = Join-Path $Repo 'electron'
 $Out = Join-Path $Electron 'dist\resources-win'
-$QSo = Join-Path $Repo 'drm\hybris-linker\q.so'
-$QBackup = ''
-function Restore-QSo { if ($QBackup -and (Test-Path $QBackup)) { Copy-Item $QBackup $QSo -Force; Remove-Item $QBackup -Force; $script:QBackup = '' } }
-trap { Restore-QSo; break }
 
 function Need($cmd) { if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "'$cmd' is required but not on PATH" } }
 foreach ($t in 'go', 'node', 'npm', 'gcc', 'mingw32-make') { Need $t }
@@ -111,6 +107,9 @@ function Remove-SigningCert($imp) {
     if ($imp.Machine) { try { $imp.Cert.PrivateKey.PersistKeyInCsp = $false; $imp.Cert.PrivateKey.Clear() } catch { } }
 }
 function Sign-File($path) {
+    # Windows PowerShell 5.1 turns redirected native stderr into a terminating error under 'Stop', which would skip the
+    # fallback below. The exit code is what is checked.
+    $ErrorActionPreference = 'Continue'
     $storeArgs = if ($signImported.Machine) { @('/sm', '/s', 'My') } else { @() }
     $common = @('sign') + $storeArgs + @('/fd', 'SHA256', '/sha1', $signImported.Cert.Thumbprint, '/d', 'Adam')
     & $signtool.FullName @common '/tr' $TimestampUrl '/td' 'SHA256' $path 2>&1 | Out-Null
@@ -188,14 +187,16 @@ if ($RustEngineExe) {
 # ── 3. Runtime DLLs ──────────────────────────────────────────────────────────
 Write-Host '[3/6] runtime DLLs'
 Copy-Item "$Repo\drm\libdrm_client.dll" $Out
+# The Android linker shim is staged here (not taken from drm\ by electron-builder), so that the NSIS installer and a later
+# MSIX both pack the one that matches libhybris-core.dll.
+New-Item -ItemType Directory -Force (Join-Path $Out 'hybris-linker') | Out-Null
+Copy-Item (Join-Path $Repo 'drm\hybris-linker\q.so') (Join-Path $Out 'hybris-linker\q.so') -Force
 if ($HybrisDir) {
     foreach ($f in 'libhybris-core.dll', 'hybris-linker\q.so') {
         if (-not (Test-Path "$HybrisDir\$f")) { throw "-HybrisDir: $f not found in $HybrisDir" }
     }
     Copy-Item "$HybrisDir\libhybris-core.dll" $Out
-    $QBackup = Join-Path $env:TEMP 'adam-q.so.orig'
-    Copy-Item $QSo $QBackup -Force
-    Copy-Item "$HybrisDir\hybris-linker\q.so" $QSo -Force
+    Copy-Item "$HybrisDir\hybris-linker\q.so" (Join-Path $Out 'hybris-linker\q.so') -Force
 }
 # libcrypto plus every MSYS2 DLL that it or the packed binaries (engine, DRM DLL, hybris core) import, transitively;
 # system DLLs are skipped. libdrm_client.dll and libhybris-core.dll need libstdc++, libgcc_s and libwinpthread.
@@ -313,7 +314,7 @@ fs.writeFileSync(out, JSON.stringify(b, null, 2));
     npx electron-builder --win nsis @builderArgs
     if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
 } finally {
-    Pop-Location; Restore-QSo
+    Pop-Location
     Remove-Item Env:\CSC_KEY_PASSWORD, Env:\ADAM_SIGNTOOL, Env:\ADAM_SIGN_THUMBPRINT, Env:\ADAM_SIGN_TIMESTAMP, Env:\ADAM_SIGN_MACHINE -ErrorAction SilentlyContinue
     Remove-SigningCert $signImported
     Remove-Item $SignCfg, $SignHook, "$Electron\dist\gen-sign-config.cjs" -Force -ErrorAction SilentlyContinue

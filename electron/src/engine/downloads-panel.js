@@ -330,7 +330,7 @@ function buildJobRow(job) {
 function _applyJobNameArtist(name, artist, hasTitle, job) {
     if (name) {
         if (hasTitle) {
-            name.textContent = job.title || job.output.split('/').pop();
+            name.textContent = job.title || job.output.split(/[\\/]/).pop();
             name.style.cssText = 'flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
         } else {
             name.textContent = '';

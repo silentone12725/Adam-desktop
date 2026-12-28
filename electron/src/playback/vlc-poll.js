@@ -8,7 +8,7 @@ import { reconcileVlcMprisStatus } from '../engine/mpris-status.js';
 import { ENGINE } from './boot.js';
 import { T } from './power.js';
 import { _startLyricsFreeze, _stopLyricsFreeze } from './session-queue.js';
-import { _vlcTransport } from './vlc-transport.js';
+import { _requestVLCTransport, _vlcTransport } from './vlc-transport.js';
 import { _mkInstance, bridgeDuration } from './mk-session.js';
 import { stopVLCPoll } from './mv-player.js';
 import { _prewarmNextAlac, _prewarmNextMv } from './prewarm.js';
@@ -152,6 +152,8 @@ function _vlcRetryFrom(posMs, mkAudio, delay) {
             if (shared._sessionId !== sessionId) return;
             shared._vlcPosMs = posMs;
             shared._vlcLoading = true;
+            // A pause pressed while the reload was on its way reached no media: send it again.
+            if (shared._vlcPaused) { _vlcTransport.reset(); await _requestVLCTransport(true); }
         } catch (error) {
             if (shared._sessionId === sessionId) console.warn('[Adam VLC] recovery failed:', error.message);
         } finally {

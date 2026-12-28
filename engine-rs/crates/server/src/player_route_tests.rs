@@ -137,6 +137,15 @@ impl Source for Bytes {
     }
 }
 
+struct Slow(Bytes);
+
+impl Source for Slow {
+    fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+        std::thread::sleep(Duration::from_millis(600));
+        self.0.stream(ctx, w)
+    }
+}
+
 /// A session with an audio track of `codec` and, for a video, a picture track. The asset id picks the content.
 struct Catalog;
 
@@ -169,6 +178,19 @@ impl Provider for Catalog {
         let tracks = match id.split(':').next().unwrap_or(id) {
             "aac" => vec![audio(Codec::Aac, Ok(aac()), "")],
             "alac" => vec![audio(Codec::Alac, Ok(alac()), "")],
+            // Slow to arrive: what is asked for meanwhile is asked before there is a player.
+            "slow" => {
+                let src: Arc<dyn Source> = Arc::new(Slow(Bytes(Ok(aac()))));
+                let mut t = audio(Codec::Aac, Ok(Vec::new()), "");
+                t.open = Arc::new(move |_| {
+                    Ok(Stream {
+                        kind: StreamKind::Audio,
+                        codec: Codec::Aac,
+                        ..Stream::new(src.clone())
+                    })
+                });
+                vec![t]
+            }
             "junk" => vec![audio(Codec::Aac, Ok(b"not audio".to_vec()), "")],
             "binaural" => vec![audio(Codec::Aac, Ok(aac()), "binaural")],
             "lossless" => vec![audio(Codec::Aac, Ok(wav("2")), "binaural-lossless")],
@@ -253,8 +275,8 @@ fn a_loaded_song_is_paused_resumed_sought_and_stopped_through_the_routes() {
         until("playing", || now(&r)["state"] == "playing");
         assert_eq!(now(&r)["lengthMs"], 8000);
         assert_eq!(post(&r, "pause", json!({})).0, 200);
-        until("paused", || now(&r)["state"] == "paused");
-        assert!(sink.is_paused());
+        // The player reports the state before its thread has paused the device.
+        until("paused", || now(&r)["state"] == "paused" && sink.is_paused());
         assert_eq!(post(&r, "resume", json!({})).0, 200);
         until("resumed", || now(&r)["state"] == "playing");
         assert_eq!(post(&r, "volume", json!({"volume": 30})).0, 200);
@@ -432,4 +454,38 @@ fn a_video_that_cannot_start_leaves_nothing_behind() {
         "nothing listens there"
     );
     assert!(r.e.direct.owner().is_none());
+}
+
+#[test]
+fn a_queue_request_does_not_cancel_a_load_still_on_its_way() {
+    let sink = device();
+    let r = rig(&sink);
+    let first = r.open("aac:1").id.clone();
+    let second = r.open("aac:2").id.clone();
+    assert_eq!(post(&r, "load", json!({"sessionId": first})).0, 200);
+    until("playing", || now(&r)["state"] == "playing");
+    // Another track is still being fetched when the queue request arrives.
+    let pending = r.e.vlc_loads.begin();
+    assert_eq!(post(&r, "load", json!({"sessionId": second, "queueNext": true})).0, 200);
+    assert!(
+        r.e.vlc_loads.run_if_current(pending, || Ok::<(), ()>(())).is_some(),
+        "the queue request superseded the load"
+    );
+}
+
+#[test]
+fn a_pause_pressed_while_a_song_is_still_loading_holds_it() {
+    let sink = device();
+    let r = rig(&sink);
+    let id = r.open("slow").id.clone();
+    std::thread::scope(|s| {
+        let load = s.spawn(|| post(&r, "load", json!({"sessionId": id})).0);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(now(&r)["state"], "stopped", "still loading");
+        assert_eq!(post(&r, "pause", json!({})).0, 200);
+        assert_eq!(load.join().unwrap(), 200);
+    });
+    until("paused", || now(&r)["state"] == "paused" && sink.is_paused());
+    assert_eq!(post(&r, "resume", json!({})).0, 200);
+    until("resumed", || now(&r)["state"] == "playing");
 }

@@ -20,6 +20,9 @@ use image::{Frame, RgbaImage};
 /// How long a new size must hold before the decoder restarts at it (a window drag changes it every frame).
 const SETTLE: Duration = Duration::from_millis(250);
 
+/// Decoders that die one after another without a frame before the player stops trying.
+const GIVE_UP: u32 = 5;
+
 /// The widest picture decoded for a loop copied at up to 1080p: more would only be upscaling.
 const MAX_W: u32 = 1920;
 
@@ -273,6 +276,8 @@ fn run(weak: Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) {
     let Some(file) = fetch_retrying(&weak, url, proxy) else { return };
     let mut child: Option<(Child, (u32, u32))> = None;
     let mut changed_at: Option<Instant> = None;
+    // Decoders in a row that ended without one frame.
+    let mut dead = 0;
     loop {
         let Some(inner) = weak.upgrade() else { break };
         let want = *inner.want.lock().unwrap();
@@ -317,9 +322,16 @@ fn run(weak: Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) {
                 let _ = c.kill();
                 let _ = c.wait();
             }
+            dead += 1;
+            if dead >= GIVE_UP {
+                // The copy itself is bad: dropped, so that a later card fetches it again.
+                let _ = std::fs::remove_file(&file);
+                break;
+            }
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
+        dead = 0;
         // The bytes are BGRA, which is the order the renderer takes.
         let Some(pic) = RgbaImage::from_raw(w, h, buf) else {
             continue;
@@ -510,6 +522,28 @@ mod tests {
         b.want(64., 32.);
         std::thread::sleep(Duration::from_millis(100));
         assert!(b.frame().is_none());
+        *TEST_FFMPEG.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_loop_that_cannot_be_decoded_is_given_up_and_dropped() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("adam-banner-dead-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (f, log) = (d.join("ffmpeg-dead"), d.join("starts"));
+        // Fetches a file, and as a decoder ends at once with nothing.
+        let body = format!(
+            "#!/bin/sh\nfor last; do :; done\ncase \"$*\" in\n*rawvideo*) echo x >> {};;\n*) head -c 20000 /dev/zero > \"$last\";;\nesac\n",
+            log.display()
+        );
+        std::fs::write(&f, body).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        *TEST_FFMPEG.lock().unwrap() = Some(f);
+        let b = Banner::start("https://mvod.itunes.apple.com/dead.m3u8", None).unwrap();
+        b.want(64., 32.);
+        std::thread::sleep(Duration::from_secs(3));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), GIVE_UP as usize);
         *TEST_FFMPEG.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&d);
     }

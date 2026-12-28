@@ -242,6 +242,16 @@ test('assembler: a line is held until its newline, however the chunks fall', () 
     assert.deepEqual(out.slice(2), ['third']);
 });
 
+test('assembler: a character split between two chunks stays whole', () => {
+    const out = [];
+    const a = createLineAssembler((l) => out.push(l));
+    const bytes = Buffer.from('open /home/Jöhn/x\n');
+    const cut = bytes.indexOf(0xc3) + 1; // between the two bytes of ö
+    a.push(bytes.subarray(0, cut)); a.push(bytes.subarray(cut));
+    a.push(Buffer.from([0x61, 0xc3])); a.flush();
+    assert.deepEqual(out, ['open /home/Jöhn/x', 'a\uFFFD']);
+});
+
 test('assembler: overflow drops the whole line with a marker and skips to the next newline', () => {
     const out = [];
     const a = createLineAssembler((l) => out.push(l), { maxBytes: 100 });

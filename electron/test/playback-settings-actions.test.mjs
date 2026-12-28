@@ -195,3 +195,39 @@ test('ListenBrainz refuses a wrong token and keeps the right one', async () => {
     button('Disconnect').click();
     await until(() => calls('lbDisconnect').length);
 });
+
+test('a sign-out that ends after Settings was closed does not reopen it', async () => {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    let asked = 0;
+    page.route('POST', /\/api\/v1\/drm\/logout$/, async () => { asked++; await gate; return {}; });
+    await reopen();
+    tab('Overview');
+    button('Sign Out').click();
+    await until(() => asked === 1);
+    dialog().querySelector('#adam-settings-close').click();
+    await sleep(400);
+    release();
+    await sleep(300);
+    assert.equal(!!dialog().open, false);
+});
+
+test('only one shortcut button waits for a key, and a dropdown button closes its own menu', async () => {
+    await reopen();
+    tab('Overview');
+    const keys = all().filter((e) => e.tagName === 'BUTTON' && (e.textContent === '\u2192' || e.textContent === '\u2190'));
+    assert.equal(keys.length, 2);
+    const first = keys[0].textContent;
+    keys[0].click();
+    keys[1].click();
+    assert.equal(keys[0].textContent, first);
+    assert.equal(keys[1].textContent, 'Press a key\u2026');
+
+    tab('Audio');
+    const drop = all().find((e) => e.className === 'adam-qdrop-btn');
+    const menu = drop.parentNode.children[1];
+    drop.click();
+    assert.notEqual(menu.style.display, 'none');
+    drop.click();
+    assert.equal(menu.style.display, 'none');
+});

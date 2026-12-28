@@ -169,11 +169,8 @@ impl App {
             let f = ((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0., 1.);
             self.volume = (f * 100.).round() as i64;
             self.muted = self.volume == 0;
-            let v = self.volume;
+            self.send_volume(cx);
             cx.notify();
-            cx.background_executor()
-                .spawn(async move { crate::engine::set_volume(v) })
-                .detach();
         }
     }
 
@@ -243,7 +240,7 @@ impl App {
         } else {
             0.
         };
-        let loved = self.loved.get(&n.id).copied().unwrap_or(false);
+        let loved = self.is_loved_id(&n.id);
         let accent = crate::theme::accent();
         let sub = match &n.error {
             Some(e) => e.clone(),
@@ -298,7 +295,7 @@ impl App {
                 )
                 .on_click(cx.listener(|app, _, _, cx| {
                     if let Some(id) = app.now.as_ref().map(|n| n.id.clone()) {
-                        let on = !app.loved.get(&id).copied().unwrap_or(false);
+                        let on = !app.is_loved_id(&id);
                         app.toggle_love(id, on, cx);
                     }
                 })),

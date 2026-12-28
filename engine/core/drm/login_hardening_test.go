@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestVerificationDigits(t *testing.T) {
@@ -180,6 +181,35 @@ func TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure(t *testing.T) {
 	_ = m.Authenticate(context.Background(), Credentials{Email: "a@b.c", Password: "pw"})
 	if f := m.Status().Failure; f == nil || f.Kind != FailInvalidCredentials {
 		t.Fatalf("failure not published with the snapshot: %+v", f)
+	}
+}
+
+// A cancel that arrives while the sign-in waits for another backend start must still stop it before Apple is asked.
+func TestCancelWhileSignInIsQueued(t *testing.T) {
+	b := newFake()
+	m := newTestManager(t, t.TempDir(), b)
+	m.authSem <- struct{}{} // another start holds the backend
+	done := make(chan error, 1)
+	go func() { done <- m.Authenticate(context.Background(), Credentials{Email: "a@b.c", Password: "pw"}) }()
+	for !m.SignInRunning() {
+		time.Sleep(time.Millisecond)
+	}
+	if !m.CancelSignIn() {
+		t.Fatal("queued sign-in not cancelled")
+	}
+	<-m.authSem
+	if err := <-done; !errors.Is(err, ErrSignInCancelled) {
+		t.Fatalf("got %v, want ErrSignInCancelled", err)
+	}
+	if b.starts.Load() != 0 {
+		t.Fatal("a cancelled sign-in reached the backend")
+	}
+	if got := m.Status().State.Authentication; got != AuthSignedOut {
+		t.Fatalf("authentication = %v", got)
+	}
+	// The cancel must not carry over to the next attempt.
+	if err := m.Authenticate(context.Background(), Credentials{Email: "a@b.c", Password: "pw"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

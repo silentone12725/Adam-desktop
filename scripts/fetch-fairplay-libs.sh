@@ -65,6 +65,9 @@ sources=$(sed -n 's/^source[[:space:]]\{1,\}//p' "$LOCK")
 [ -n "$sources" ] || { err "no sources in $LOCK"; exit 1; }
 
 total=0; fetched=0; failed=""
+part=""
+trap 'rm -f "$part"' EXIT
+trap 'exit 1' HUP INT TERM
 # Entries are "<sha256>  <filename>"; comments and source lines are skipped.
 entries=$(grep -E '^[0-9a-f]{64}[[:space:]]+[A-Za-z0-9._+-]+\.so$' "$LOCK")
 [ -n "$entries" ] || { err "no library entries in $LOCK"; exit 1; }
@@ -81,7 +84,7 @@ for line in $entries; do
     if [ -f "$target" ] && [ "$(sha256 "$target")" = "$want" ]; then
         continue
     fi
-    part="$DEST/.$name.part"
+    part="$DEST/.$name.part.$$" # per process: the installer and the app can fetch at the same time
     ok=0
     for src in $sources; do
         rm -f "$part"

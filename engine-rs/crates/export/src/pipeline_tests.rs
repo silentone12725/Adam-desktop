@@ -766,6 +766,44 @@ fn a_lyrics_sidecar_is_written_next_to_the_file() {
     assert_eq!(h.phase(), Phase::Done, "{}", h.job().error);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_tool_whose_child_keeps_the_pipe_open_does_not_hold_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = Instant::now();
+    let script = s(&dir.path().join("ffmpeg"));
+    crate::ffmpeg_tests::install_script(Path::new(&script), "#!/bin/sh\nsleep 8 &\necho ffmpeg version 1\n").unwrap();
+    let out = crate::tools::Tool::new(&bg(), &script, &[]).output();
+    assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
+    assert!(out.is_err());
+}
+
+#[test]
+fn keep_original_leaves_the_m4a_beside_the_flac() {
+    use bad_apple_alac::fixture::{BuildOpts, PacketSet, build_fmp4};
+    let h = new_pp(None);
+    let out = h.root.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let set = PacketSet::escape(44_100, 2, 16, 4096, 8192, |_, _| 0);
+    let alac = build_fmp4(&set, &BuildOpts::real(set.packets.len(), 1));
+    let (tmp, fin) = (out.join(".j.am-export.tmp"), out.join("Song.flac"));
+    fs::write(&tmp, alac).unwrap();
+    let mut req = ExportRequest {
+        asset_id: "42".into(),
+        ..Default::default()
+    };
+    req.options.convert_to_flac = true;
+    req.options.keep_original = true;
+    req.capabilities.lossless = true;
+    h.run(&req, &TrackMeta::default(), &tmp, &fin);
+    let mut names: Vec<String> = fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Song.flac", "Song.m4a"], "{}", h.job().error);
+}
+
 #[test]
 fn a_conversion_that_cannot_run_still_delivers_the_m4a() {
     let h = new_pp(None);

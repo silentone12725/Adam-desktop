@@ -5,7 +5,7 @@
 ; user's settings and sign-in. Its files and its entry in "Apps" are removed here instead. Nothing under
 ; %APPDATA%\adam or %LOCALAPPDATA%\adam is touched.
 ;
-; makensis -DVERSION=x -DSTAGE=dir -DOUT=file -DREPO=dir scripts/native-installer.nsi
+; makensis -DVERSION=x -DSTAGE=dir -DOUT=file -DREPO=dir -DUNLIST=files.nsh scripts/native-installer.nsi
 Unicode true
 !include MUI2.nsh
 !include LogicLib.nsh
@@ -185,13 +185,8 @@ Section "Uninstall"
     RMDir /r "$LOCALAPPDATA\adam"
     RMDir /r "$APPDATA\adam-native"
   keep:
-  RMDir /r "$INSTDIR\ffmpeg"
-  RMDir /r "$INSTDIR\hybris-linker"
-  RMDir /r "$INSTDIR\android-stubs"
-  Delete "$INSTDIR\Adam.exe"
-  Delete "$INSTDIR\*.dll"
-  Delete "$INSTDIR\fairplay-libs.lock"
-  Delete "$INSTDIR\BUILD_INFO"
+  ; Only what was installed (the list is written by package-native-windows.sh): the folder may hold the user's own files.
+  !include "${UNLIST}"
   Delete "$INSTDIR\Uninstall Adam.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Adam.lnk"
@@ -213,6 +208,17 @@ Section "Uninstall"
   !insertmacro AdamSchemeRemove "itunesradio"
   !insertmacro AdamSchemeRemove "daap"
   !insertmacro AdamSchemeRemove "itpc"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.daap"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itals"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.italss"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itls"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itlss"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itms"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itmss"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itpc"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itsradio"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itvls"
+  !insertmacro AdamSchemeRemove "itunes.assocprotocol.itvlss"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Adam"
   DeleteRegKey HKCU "Software\Adam"
   DeleteRegKey HKCU "Software\Classes\AdamURL"

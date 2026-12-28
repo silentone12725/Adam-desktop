@@ -119,14 +119,13 @@ impl App {
                 let step = if action == "volUp" { 5 } else { -5 };
                 self.volume = (self.volume + step).clamp(0, 100);
                 self.muted = self.volume == 0;
-                let v = self.volume;
-                cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
-                self.show_toast(crate::i18n::tr("Volume {}%").replacen("{}", &v.to_string(), 1), cx);
+                self.send_volume(cx);
+                self.show_toast(crate::i18n::tr("Volume {}%").replacen("{}", &self.volume.to_string(), 1), cx);
             }
             "mute" => self.toggle_mute(cx),
             "love" => {
                 if let Some(id) = self.now.as_ref().map(|n| n.id.clone()) {
-                    let loved = self.loved.get(&id).copied().unwrap_or(false);
+                    let loved = self.is_loved_id(&id);
                     self.toggle_love(id, !loved, cx);
                 }
             }

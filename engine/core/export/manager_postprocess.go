@@ -89,8 +89,16 @@ func (m *Manager) runPostProcess(ctx context.Context, req ExportRequest, job *Ex
 	}
 
 	// ── Phase 8: Format conversion (optional) ────────────────────────
+	original := "" // the ALAC file kept beside the FLAC (keepOriginal)
 	if req.Options.ConvertToFLAC && req.Capabilities.Lossless && !req.Capabilities.Video {
+		source := tmpPath
 		tmpPath, finalPath = convertFLAC(ctx, req, meta, tmpPath, finalPath)
+		if req.Options.KeepOriginal && tmpPath != source {
+			original = source
+		}
+	}
+	if original != "" {
+		defer os.Remove(original) //nolint:errcheck // gone already once it has been moved
 	}
 
 	// ── Phase 9: Move temp → final ────────────────────────────────────
@@ -116,6 +124,12 @@ func (m *Manager) runPostProcess(ctx context.Context, req ExportRequest, job *Ex
 		return
 	}
 	finalPath = dest
+	if original != "" {
+		m4a := strings.TrimSuffix(finalPath, filepath.Ext(finalPath)) + ".m4a"
+		if _, err := moveNoClobber(original, m4a, req.Options.OverwritePolicy); err != nil {
+			log.Printf("export %s: could not keep the original: %v", req.AssetID, err)
+		}
+	}
 	// The sidecar is written once the track has its final name, so it is named after it.
 	if req.Options.SaveLrcSidecar && lrcStr != "" {
 		writeLyricsSidecar(finalPath, req.Options.LrcFormat, lrcStr, req.Options.OverwritePolicy == "overwrite")

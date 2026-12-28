@@ -2972,7 +2972,7 @@
   function _applyJobNameArtist(name, artist, hasTitle, job) {
     if (name) {
       if (hasTitle) {
-        name.textContent = job.title || job.output.split("/").pop();
+        name.textContent = job.title || job.output.split(/[\\/]/).pop();
         name.style.cssText = "flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
       } else {
         name.textContent = "";
@@ -4755,6 +4755,8 @@ ${ALL_SVG} { opacity:0 !important; }
     let st = null;
     let edit = { ...EMPTY };
     let deviceName = "";
+    let editTarget = null;
+    let loadSeq = 0;
     const header = document.createElement("div");
     header.style.cssText = FF + "display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.55);";
     const status = document.createElement("div");
@@ -4813,20 +4815,22 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     const bandsBox = document.createElement("div");
     bandsBox.style.cssText = "padding:0 0 10px;display:flex;flex-direction:column;gap:6px;";
-    let saveTimer = null;
+    let saveTimer = null, saveFor = null;
     function scheduleSave() {
       draw();
-      clearTimeout(saveTimer);
+      const target = editTarget ?? eqEditor.target, settings = edit;
+      if (saveFor === target) clearTimeout(saveTimer);
+      saveFor = target;
       saveTimer = setTimeout(async () => {
         try {
-          await api(q(eqEditor.target), json("PUT", { preamp: +edit.preamp || 0, bands: edit.bands }));
-          note("Saved" + (st && !playsTarget() ? ". Not playing on this output" : "."));
+          await api(q(target), json("PUT", { preamp: +settings.preamp || 0, bands: settings.bands }));
+          note("Saved" + (st && !playsTarget(target) ? ". Not playing on this output" : "."));
         } catch (e) {
           note(e.message, true);
         }
       }, 350);
     }
-    const playsTarget = () => eqEditor.target === "manual" ? st?.mode === "manual" : st?.mode === "device" && st?.device === eqEditor.target;
+    const playsTarget = (t2) => t2 === "manual" ? st?.mode === "manual" : st?.mode === "device" && st?.device === t2;
     function renderBands() {
       bandsBox.textContent = "";
       const pre = document.createElement("div");
@@ -4904,21 +4908,26 @@ ${ALL_SVG} { opacity:0 !important; }
     const backBtn = makeBtn("Back to this output");
     backBtn.onclick = () => eqEditor.set(st?.mode === "device" ? st.device : "manual");
     async function load() {
+      const seq2 = ++loadSeq;
+      let next;
       try {
-        st = await (await api("")).json();
+        next = await (await api("")).json();
       } catch (_) {
-        status.textContent = "Unavailable";
+        if (seq2 === loadSeq) status.textContent = "Unavailable";
         return;
       }
       const t2 = eqEditor.target;
-      if (t2 === "manual") {
-        edit = JSON.parse(JSON.stringify(st.manual || EMPTY));
-        deviceName = "";
-      } else {
+      let settings = next.manual, name = "";
+      if (t2 !== "manual") {
         const d = await (await api(`/devices/${encodeURIComponent(t2)}`)).json();
-        edit = JSON.parse(JSON.stringify(d.settings || EMPTY));
-        deviceName = d.alias || "";
+        settings = d.settings;
+        name = d.alias || "";
       }
+      if (seq2 !== loadSeq) return;
+      st = next;
+      deviceName = name;
+      editTarget = t2;
+      edit = JSON.parse(JSON.stringify(settings || EMPTY));
       edit.bands = edit.bands || [];
       header.textContent = t2 === "manual" ? "Editing: Manual EQ" : `Editing: ${deviceName || "device preset"}`;
       header.appendChild(backBtn);
@@ -6427,7 +6436,9 @@ ${ALL_SVG} { opacity:0 !important; }
     _scFactor = 1;
     if (_audioGain) _audioGain.gain.value = 1;
     if (!_soundCheckEnabled || !shared._sessionId) return;
+    const sid = shared._sessionId;
     const lkfs = await _scFetchLoudness();
+    if (sid !== shared._sessionId || !_soundCheckEnabled) return;
     if (!Number.isFinite(lkfs)) {
       console.log("[Adam SoundCheck] no ludt loudness in stream");
       return;
@@ -6560,7 +6571,7 @@ ${ALL_SVG} { opacity:0 !important; }
     return null;
   }
   function _hotkeyAdjustVolume(delta) {
-    const a = getMKAudio();
+    const a = shared._activeMvControls ?? getMKAudio();
     if (!a) return;
     const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
     try {
@@ -10663,6 +10674,10 @@ ${ALL_SVG} { opacity:0 !important; }
         if (shared._sessionId !== sessionId) return;
         shared._vlcPosMs = posMs;
         shared._vlcLoading = true;
+        if (shared._vlcPaused) {
+          _vlcTransport.reset();
+          await _requestVLCTransport(true);
+        }
       } catch (error) {
         if (shared._sessionId === sessionId) console.warn("[Adam VLC] recovery failed:", error.message);
       } finally {
@@ -13373,9 +13388,12 @@ ${ALL_SVG} { opacity:0 !important; }
           }
           if (res.message) shared._accountNote = { text: res.message, error: true };
           else if (res.note) shared._accountNote = { text: res.note, error: false };
-          onRefresh();
+          refreshIfOpen();
         }
-        shared._onAccountSignedIn = onRefresh;
+        function refreshIfOpen() {
+          if (document.getElementById("adam-settings-dialog")?.open) onRefresh();
+        }
+        shared._onAccountSignedIn = refreshIfOpen;
         renderState();
         return wrap;
       }
@@ -13431,8 +13449,9 @@ ${ALL_SVG} { opacity:0 !important; }
         document.head.appendChild(st);
         document.body.appendChild(dlg);
         dlg.addEventListener("click", (e) => {
+          const own = e.target.closest?.(".adam-qdrop-btn")?.parentNode;
           document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
-            m.style.display = "none";
+            if (m.parentNode !== own) m.style.display = "none";
           });
           if (e.target === dlg) closeSettings();
         }, true);
@@ -13586,11 +13605,13 @@ ${ALL_SVG} { opacity:0 !important; }
           return st.process === "running" && st.fairplay === "ready" && (st.session === "valid" || d?.capabilities?.cbcs === true);
         };
         if (!isResolved(drm)) {
+          const gen = _settingsGen;
           const poll = setInterval(async () => {
-            if (!wrap.isConnected) {
+            if (gen !== _settingsGen || !document.getElementById("adam-settings-dialog")?.open) {
               clearInterval(poll);
               return;
             }
+            if (!wrap.isConnected) return;
             const d = await fetchDRM().catch(() => null);
             if (!d) return;
             renderStatusRows(d).forEach((row, i) => applyStatusRow(valEls[i].el, row));
@@ -14048,7 +14069,7 @@ ${ALL_SVG} { opacity:0 !important; }
           ttlInp.value = ttlDays;
           ttlInp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;";
           ttlInp.onchange = () => {
-            const v = Math.max(1, +ttlInp.value || 5);
+            const v = Math.min(365, Math.max(1, Math.round(+ttlInp.value) || 5));
             ttlInp.value = v;
             window.adamBridge?.setPref("persistTTLDays", v);
             fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: v }) }).catch(() => {
@@ -14220,13 +14241,7 @@ ${ALL_SVG} { opacity:0 !important; }
         }
         makeMarkerRow("Explicit content", "explicit-enabled", "[E]", "Add [E] to filenames of explicit tracks", false);
         makeMarkerRow("Clean content", "clean-enabled", "[C]", "Add [C] to filenames of clean/censored tracks", false);
-        makeMarkerRow("Apple Digital Masters", "adm-enabled", "[M]", "Add [M] to filenames of tracks mastered for Apple Music", false);
-        dlBody.appendChild(makeRow2(
-          "Playlist metadata",
-          makeIOSToggle(!!prefs["use-songinfo-for-playlist"], (v) => window.adamBridge?.setTweak("use-songinfo-for-playlist", v)),
-          "Use original album track number and album name instead of playlist position when downloading a playlist",
-          true
-        ));
+        makeMarkerRow("Apple Digital Masters", "adm-enabled", "[M]", "Add [M] to filenames of tracks mastered for Apple Music", true);
       }
       function _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable = true) {
         const { wrap, body: dlBody } = makeSection("Downloads");
@@ -14368,8 +14383,6 @@ ${ALL_SVG} { opacity:0 !important; }
         dlBody.appendChild(makeRow("FFmpeg path", ffmpegPathRow, "Leave blank to use system PATH", false));
         const embedArtToggle = makeIOSToggle(prefs["dl-embed-art"] !== false, (v) => window.adamBridge?.setTweak("dl-embed-art", v));
         dlBody.appendChild(makeRow("Embed artwork", embedArtToggle, null, false));
-        const motionArtToggle = makeIOSToggle(!!prefs["dl-motion-art"], (v) => window.adamBridge?.setTweak("dl-motion-art", v));
-        dlBody.appendChild(makeRow("Download animated artwork", motionArtToggle, "Save motion cover as a separate video file alongside the track", false));
         dlBody.appendChild(_dlSubhead("Music Video"));
         const MV_RES_OPTS = [
           { value: "best", label: "Best Available" },
@@ -14402,8 +14415,6 @@ ${ALL_SVG} { opacity:0 !important; }
         dlBody.appendChild(_dlSubhead("Lyrics"));
         const lyricsToggle = makeIOSToggle(prefs["dl-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-lyrics", v));
         dlBody.appendChild(makeRow("Embed lyrics", lyricsToggle, null, false));
-        const timedLyricsToggle = makeIOSToggle(prefs["dl-timed-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-timed-lyrics", v));
-        dlBody.appendChild(makeRow("Timed lyrics (SYLT)", timedLyricsToggle, null, false));
         _buildContentMarkersRows(dlBody, prefs, makeRow, makeIOSToggle, makeMiniBtn);
         dlBody.appendChild(_dlSubhead("Queue"));
         dlBody.appendChild(makeRow(
@@ -14645,6 +14656,7 @@ ${ALL_SVG} { opacity:0 !important; }
           btn.style.minWidth = "58px";
           keyBtns[act.id] = btn;
           btn.onclick = () => {
+            shared._hotkeyCapture?.(null);
             btn.textContent = "Press a key\u2026";
             shared._hotkeyCapture = (key) => {
               if (key) {
@@ -14887,7 +14899,7 @@ ${ALL_SVG} { opacity:0 !important; }
           closeBtn.style.color = "#fff";
         };
         closeBtn.onmouseleave = () => {
-          closeBtn.style.background = "rgba(30,30,32,0.85)";
+          closeBtn.style.background = "rgb(var(--adam-surface,30 30 32) / 0.85)";
           closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.6)";
         };
         closeBtn.onclick = closeSettings;

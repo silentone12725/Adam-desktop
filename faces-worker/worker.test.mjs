@@ -11,13 +11,20 @@ function env(vars = {}) {
   // The worker numbers its parameters in order and uses each once, so plain "?" binds the same on every Node version.
   const DB = { prepare: (sql) => ({ bind: (...args) => {
     const statement = () => db.prepare(sql.replace(/\?\d+/g, '?'));
-    return { first: async () => statement().get(...args) ?? null, run: async () => statement().run(...args) };
+    return { first: async () => statement().get(...args) ?? null, run: async () => statement().run(...args), all: async () => ({ results: statement().all(...args) }) };
   } }) };
-  return { DB, db, ...vars };
+  return { DB, db, PEPPER: 'pepper', ...vars };
 }
 const post = (e, body, headers = {}) => worker.fetch(new Request('https://f.example/v1/faces',
   { method: 'POST', headers: { 'x-adam-telemetry': '1', ...headers }, body: JSON.stringify(body) }), e);
 const picture = (n) => `https://is1-ssl.mzstatic.com/image/thumb/${n}/1920x1920bb.jpg`;
+const from = (ip) => ({ 'cf-connecting-ip': ip });
+// Two networks sending the same thing.
+const both = async (e, body) => { for (const ip of ['198.51.100.1', '203.0.113.1']) assert.equal((await post(e, body, from(ip))).status, 200); };
+const get = async (e, url) => {
+  const key = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return worker.fetch(new Request(`https://f.example/v1/faces/${key}`, { headers: { 'x-adam-telemetry': '1' } }), e);
+};
 const rows = (e) => e.db.prepare('SELECT COUNT(*) AS n FROM entries').get().n;
 
 test('only Apple picture addresses are taken', () => {
@@ -34,18 +41,42 @@ test('coordinates out of range are refused', () => {
     { ...ok, faces: [[0, 0, NaN, 10]] }, { ...ok, faces: Array(65).fill([0, 0, 10, 10]) }]) assert.equal(clean(bad), null);
 });
 
-test('the first submission stands and the table stops growing at its limit', async () => {
-  const e = env({ MAX_ENTRIES: '3' });
-  for (let i = 0; i < 5; i++) assert.equal((await post(e, { url: picture(i), width: 100, height: 100, faces: [] })).status, 200);
+test('a picture is given out only once two networks agree', async () => {
+  const e = env();
+  const url = picture(1);
+  const body = (x) => ({ url, width: 1000, height: 1000, faces: [[x, 100, 200, 200]] });
+  await post(e, body(100), from('198.51.100.1'));
+  await post(e, body(100), from('198.51.100.77')); // the same /24
+  assert.equal((await get(e, url)).status, 404);
+  await post(e, body(600), from('203.0.113.1')); // another network, another answer
+  assert.equal((await get(e, url)).status, 404);
+  await post(e, body(130), from('192.0.2.1')); // within 5% of the first
+  assert.equal((await (await get(e, url)).json()).faces[0][0], 100);
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 0);
+  await post(e, body(600), from('203.0.113.1'));
+  assert.equal((await (await get(e, url)).json()).faces[0][0], 100);
+});
+
+test('both tables stop growing, the oldest row going first', async () => {
+  const e = env({ MAX_ENTRIES: '3', MAX_PENDING: '2' });
+  for (let i = 0; i < 5; i++) await both(e, { url: picture(i), width: 100, height: 100, faces: [] });
   assert.equal(rows(e), 3);
-  await post(e, { url: picture(0), width: 200, height: 200, faces: [] });
-  assert.match(e.db.prepare('SELECT payload FROM entries ORDER BY rowid LIMIT 1').get().payload, /"width":100/);
+  assert.equal((await get(e, picture(0))).status, 404);
+  assert.equal((await get(e, picture(4))).status, 200);
+  for (let i = 10; i < 15; i++) await post(e, { url: picture(i), width: 100, height: 100, faces: [] });
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 2);
+});
+
+test('uploads have their own limit, and need the secret', async () => {
+  const body = { url: picture(1), width: 100, height: 100, faces: [] };
+  assert.equal((await post(env({ RL_POST: { limit: async () => ({ success: false }) } }), body)).status, 429);
+  assert.equal((await post(env({ PEPPER: '' }), body)).status, 503);
 });
 
 test('a submission with the most faces the app may send fits in the body limit', async () => {
   const e = env();
   const face = [100.1, -200.3, 300.7, 400.9].map(Math.fround);
-  assert.equal((await post(e, { url: picture('x'.repeat(200)), width: 1920, height: 1920, faces: Array(64).fill(face) })).status, 200);
+  await both(e, { url: picture('x'.repeat(200)), width: 1920, height: 1920, faces: Array(64).fill(face) });
   assert.equal(rows(e), 1);
 });
 

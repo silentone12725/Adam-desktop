@@ -167,7 +167,10 @@ export async function _scApplyForTrack() {
     _scFactor = 1.0;
     if (_audioGain) _audioGain.gain.value = 1.0;
     if (!_soundCheckEnabled || !shared._sessionId) return;
+    const sid = shared._sessionId;
     const lkfs = await _scFetchLoudness();
+    // The track changed (or Sound Check was turned off) while the stream was read.
+    if (sid !== shared._sessionId || !_soundCheckEnabled) return;
     if (!Number.isFinite(lkfs)) { console.log('[Adam SoundCheck] no ludt loudness in stream'); return; }
     const factor = Math.max(0, Math.min(1, Math.pow(10, (SC_TARGET_LKFS - lkfs) / 20)));
     _scFactor = factor;

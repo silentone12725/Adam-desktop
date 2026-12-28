@@ -68,6 +68,8 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     let st = null;            // GET /eq: the active EQ and where it came from
     let edit = { ...EMPTY };  // the editor's target settings
     let deviceName = '';
+    let editTarget = null;    // the target `edit` was loaded for
+    let loadSeq = 0;          // only the newest load() may replace the editor
 
     const header = document.createElement('div');
     header.style.cssText = FF + 'display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.55);';
@@ -111,18 +113,21 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     // Band editor
     const bandsBox = document.createElement('div');
     bandsBox.style.cssText = 'padding:0 0 10px;display:flex;flex-direction:column;gap:6px;';
-    let saveTimer = null;
+    let saveTimer = null, saveFor = null;
     function scheduleSave() {
         draw();
-        clearTimeout(saveTimer);
+        // Bound now: the editor may show another target by the time the timer fires.
+        const target = editTarget ?? eqEditor.target, settings = edit;
+        if (saveFor === target) clearTimeout(saveTimer);
+        saveFor = target;
         saveTimer = setTimeout(async () => {
             try {
-                await api(q(eqEditor.target), json('PUT', { preamp: +edit.preamp || 0, bands: edit.bands }));
-                note('Saved' + (st && !playsTarget() ? '. Not playing on this output' : '.'));
+                await api(q(target), json('PUT', { preamp: +settings.preamp || 0, bands: settings.bands }));
+                note('Saved' + (st && !playsTarget(target) ? '. Not playing on this output' : '.'));
             } catch (e) { note(e.message, true); }
         }, 350);
     }
-    const playsTarget = () => (eqEditor.target === 'manual' ? st?.mode === 'manual' : st?.mode === 'device' && st?.device === eqEditor.target);
+    const playsTarget = (t) => (t === 'manual' ? st?.mode === 'manual' : st?.mode === 'device' && st?.device === t);
     function renderBands() {
         bandsBox.textContent = '';
         const pre = document.createElement('div');
@@ -168,14 +173,19 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     const backBtn = makeBtn('Back to this output');
     backBtn.onclick = () => eqEditor.set(st?.mode === 'device' ? st.device : 'manual');
     async function load() {
-        try { st = await (await api('')).json(); } catch (_) { status.textContent = 'Unavailable'; return; }
+        const seq = ++loadSeq;
+        let next;
+        try { next = await (await api('')).json(); } catch (_) { if (seq === loadSeq) status.textContent = 'Unavailable'; return; }
         const t = eqEditor.target;
-        if (t === 'manual') { edit = JSON.parse(JSON.stringify(st.manual || EMPTY)); deviceName = ''; }
-        else {
+        let settings = next.manual, name = '';
+        if (t !== 'manual') {
             const d = await (await api(`/devices/${encodeURIComponent(t)}`)).json();
-            edit = JSON.parse(JSON.stringify(d.settings || EMPTY));
-            deviceName = d.alias || '';
+            settings = d.settings;
+            name = d.alias || '';
         }
+        if (seq !== loadSeq) return;
+        st = next; deviceName = name; editTarget = t;
+        edit = JSON.parse(JSON.stringify(settings || EMPTY));
         edit.bands = edit.bands || [];
         header.textContent = t === 'manual' ? 'Editing: Manual EQ' : `Editing: ${deviceName || 'device preset'}`;
         header.appendChild(backBtn);

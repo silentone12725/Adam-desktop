@@ -70,7 +70,45 @@ impl App {
         if self.shuffle && to != self.queue_pos {
             self.shuffle_trail.push(self.queue_pos);
         }
+        self.up_next.retain(|&i| i != to);
         self.queue_pos = to;
+    }
+
+    /// The next song asked for with Play Next, taken off that list.
+    pub(super) fn take_up_next(&mut self) -> Option<usize> {
+        while !self.up_next.is_empty() {
+            let i = self.up_next.remove(0);
+            if i < self.queue.len() && i != self.queue_pos {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// Puts `songs` into the queue at `at`; the places remembered for later entries move along with them.
+    pub(super) fn insert_songs(&mut self, at: usize, songs: Vec<Item>) {
+        let n = songs.len();
+        for i in self.shuffle_trail.iter_mut().chain(self.up_next.iter_mut()).filter(|i| **i >= at) {
+            *i += n;
+        }
+        self.queue.splice(at..at, songs);
+    }
+
+    /// Plays a song from "Recently played" without leaving the queue: at its place when it is in it, else put in
+    /// after the song playing.
+    pub(super) fn play_again(&mut self, item: &Item, cx: &mut Context<Self>) {
+        if self.now.is_some() && !self.queue.is_empty() {
+            let at = match self.queue.iter().position(|q| q.id == item.id) {
+                Some(i) => i,
+                None => {
+                    let at = (self.queue_pos + 1).min(self.queue.len());
+                    self.insert_songs(at, vec![item.clone()]);
+                    at
+                }
+            };
+            self.jump_to(at);
+        }
+        self.start_track(item, cx);
     }
 
     /// The pointer came onto a song row, or left it: one it rests on is opened ahead of the click.
@@ -108,6 +146,9 @@ impl App {
         let Some((id, name)) = video_of(item) else { return };
         // The song before goes quiet and its clock is left behind.
         self.play_gen += 1;
+        // A video opens at its start: a saved position waiting for it would make every Play open it again.
+        self.pending_seek = None;
+        self.social_end();
         self.lyrics.clear();
         self.lyric_cur = usize::MAX;
         self.lyrics_state = 2;
@@ -231,6 +272,39 @@ mod tests {
             let played: Vec<&str> = a.shuffle_trail.iter().map(|&i| a.queue[i].id.as_str()).collect();
             assert_eq!(played, ["1", "3"], "the record still names the songs that were played");
             assert_eq!(a.queue[2].id, "9");
+        });
+    }
+
+    #[gpui::test]
+    fn play_next_comes_before_shuffle_and_a_recent_song_keeps_the_queue(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+        let (app, cx) = super::super::render_tests::open(cx);
+        app.update(cx, |a, cx| {
+            a.open_list((1..=4).map(|n| item("songs", &n.to_string())).collect(), 0, None);
+            a.now = Some(crate::view::render_tests::playing_now(0));
+            a.shuffle = true;
+            a.enqueue(&item("songs", "8"), true, cx);
+        });
+        cx.run_until_parked();
+        app.update(cx, |a, cx| a.enqueue(&item("songs", "9"), true, cx));
+        cx.run_until_parked();
+        app.update(cx, |a, cx| {
+            // The one asked for last plays first, then the one before it.
+            let first = a.take_up_next().unwrap();
+            assert_eq!(a.queue[first].id, "9");
+            a.jump_to(first);
+            let second = a.take_up_next().unwrap();
+            assert_eq!(a.queue[second].id, "8");
+            assert_eq!(a.take_up_next(), None);
+
+            // A song of the queue is gone to; one that is not is put in after the song playing.
+            a.play_again(&item("songs", "3"), cx);
+            assert_eq!((a.queue[a.queue_pos].id.as_str(), a.queue.len()), ("3", 6));
+            let at = a.queue_pos;
+            a.now = Some(crate::view::render_tests::playing_now(0));
+            a.play_again(&item("songs", "7"), cx);
+            assert_eq!((a.queue_pos, a.queue[at + 1].id.as_str()), (at + 1, "7"));
         });
     }
 

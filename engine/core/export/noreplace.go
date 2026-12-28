@@ -44,6 +44,7 @@ func copyIntoNew(src, dst string) error {
 		os.Remove(dst) //nolint:errcheck
 		return err
 	}
+	in.Close()     //nolint:errcheck // Windows cannot remove a file that is still open
 	os.Remove(src) //nolint:errcheck
 	return nil
 }

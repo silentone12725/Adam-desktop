@@ -64,6 +64,11 @@ func (s *APIServer) handleExportCreate(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[export] %s: DRM not ready (lossless=%t atmos=%t), exporting as AAC", req.AssetID, have.ALAC, have.Atmos)
 		req.Capabilities = c
 	}
+	// The export pipeline has no EC-3 output: an Atmos request would be saved as a stereo render under an Atmos name.
+	if req.Capabilities.Atmos {
+		http.Error(w, "Dolby Atmos export is not supported", http.StatusBadRequest)
+		return
+	}
 	job, err := s.em.Enqueue(req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

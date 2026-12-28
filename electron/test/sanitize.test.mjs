@@ -44,6 +44,7 @@ const MUST_REDACT = [
     ['unc', '\\\\fileserver\\share\\docs\\a.txt', 'fileserver'],
     ['user name bare', 'logged in as daksh on tty', 'daksh'],
     ['private key', '-----BEGIN RSA PRIVATE KEY-----', 'PRIVATE KEY'],
+    ['last.fm session key', 'lastfm_sk=0123456789abcdef', '0123456789abcdef'],
 ];
 
 for (const [name, input, secret] of MUST_REDACT) {
@@ -65,6 +66,8 @@ const MUST_KEEP = [
     'engine listening on 127.0.0.1:20025',
     '[engine] playback started id=abc',
     'std::string and Cache::add',
+    'skip: natural track end',
+    'skipped:\nnext line stays',
 ];
 for (const input of MUST_KEEP) {
     test(`keeps: ${input}`, () => assert.equal(clean(input), input));

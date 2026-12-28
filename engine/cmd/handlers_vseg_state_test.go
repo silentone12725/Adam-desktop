@@ -221,6 +221,26 @@ func TestVsegSeekValidationAndInstantSeekFromBase(t *testing.T) {
 	}
 }
 
+func TestVsegSeekDoesNotTreatAFailedProducerAsCoveringIt(t *testing.T) {
+	fx := newDirectFixture(t, 4)
+	s, id := newDirectTestServer(t, &fakeVideoSource{fx: fx})
+	seedVsegSession(t, s, id, "mv-test", fx, true, errors.New("download broke"))
+	t.Cleanup(func() { s.stopVsegSession(id) })
+
+	rec := serveAPI(s, "GET", "/api/v1/playback/"+id+"/vseg/seek?t=3600", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	// The failed producer would answer with its last fragment; a new seek producer starts again at fragment 0.
+	var out struct {
+		N int `json:"n"`
+	}
+	decodeJSON(t, rec.Body.String(), &out)
+	if out.N != 0 {
+		t.Fatalf("the failed producer answered the seek: %s", rec.Body)
+	}
+}
+
 func TestVsegStopCancelsProducersAndForgetsTheState(t *testing.T) {
 	fx := newDirectFixture(t, 1)
 	s, id := newDirectTestServer(t, &fakeVideoSource{fx: fx})

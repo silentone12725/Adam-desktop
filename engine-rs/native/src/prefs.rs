@@ -2,7 +2,9 @@
 //! and written on every change. Tests keep them in memory only, so they never touch the real file.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(not(test))]
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -26,18 +28,24 @@ pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     L.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+#[cfg(not(test))]
 fn map() -> &'static Mutex<HashMap<String, Value>> {
     static M: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     M.get_or_init(|| {
-        let loaded = if cfg!(test) {
-            None
-        } else {
-            std::fs::read_to_string(file())
-                .ok()
-                .and_then(|t| serde_json::from_str::<HashMap<String, Value>>(&t).ok())
-        };
+        let loaded = std::fs::read_to_string(file())
+            .ok()
+            .and_then(|t| serde_json::from_str::<HashMap<String, Value>>(&t).ok());
         Mutex::new(loaded.unwrap_or_default())
     })
+}
+
+/// Each test thread has its own choices, so tests running side by side cannot change each other's.
+#[cfg(test)]
+fn map() -> &'static Mutex<HashMap<String, Value>> {
+    thread_local! {
+        static M: &'static Mutex<HashMap<String, Value>> = Box::leak(Box::default());
+    }
+    M.with(|m| *m)
 }
 
 pub fn get(key: &str) -> Option<Value> {

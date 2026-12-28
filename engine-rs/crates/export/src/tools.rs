@@ -58,13 +58,17 @@ impl Tool {
         self.cmd.stdout(Stdio::piped()).stderr(Stdio::null());
         let mut run = self.spawn()?;
         let mut out = run.child.stdout.take().expect("piped stdout");
-        let reader = std::thread::spawn(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
             let mut b = Vec::new();
             let _ = out.read_to_end(&mut b);
-            b
+            let _ = tx.send(b);
         });
         let status = run.wait()?;
-        let bytes = reader.join().unwrap_or_default();
+        // A child of the tool that keeps the pipe open (a wrapper script) must not hold the caller: Go's `WaitDelay`.
+        let bytes = rx
+            .recv_timeout(TOOL_STOP_GRACE)
+            .map_err(|_| io::Error::other("the tool's output was not closed after it exited"))?;
         if status.success() {
             Ok(bytes)
         } else {

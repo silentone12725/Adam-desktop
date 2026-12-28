@@ -24,7 +24,7 @@ test('the installer registers and removes the application capabilities', () => {
 
 test('uninstall only removes protocol keys that still point at this install', () => {
     const removed = [...nsh.matchAll(/!insertmacro AdamSchemeRemove "([^"]+)"/g)].map(m => m[1]).sort();
-    assert.deepEqual(removed, APPLE_SCHEMES.map(s => s.scheme).sort());
+    assert.deepEqual(removed, ['adam', ...APPLE_SCHEMES.map(s => s.scheme)].sort());
     assert.match(nsh, /\$0 == '"\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME}" "%1"'/);
 });
 

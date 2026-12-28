@@ -424,18 +424,7 @@ pub fn lastfm_begin() -> Result<(), String> {
         .to_owned();
     let url = format!("https://www.last.fm/api/auth/?api_key={LASTFM_KEY}&token={token}");
     *PENDING_TOKEN.lock().map_err(|e| e.to_string())? = Some(token);
-    // (A test does not open a browser.)
-    if cfg!(test) {
-        return Ok(());
-    }
-    std::process::Command::new("xdg-open")
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    crate::links::open_web(&url).map_err(|e| e.to_string())
 }
 
 pub fn lastfm_pending() -> bool {

@@ -35,9 +35,10 @@ test('live state is never removed, however old', () => {
 test('obsolete wrapper-era directories are removed', () => {
     const r = mk();
     file(r, 'wrapper/rootfs/data/x'); file(r, 'wrapper-data/rootfs/y'); file(r, 'webview-data/z');
-    file(r, 'drm/rootfs/system/a'); file(r, 'drm/hybris-linker/b'); file(r, 'drm/files/MUSIC_TOKEN');
+    file(r, 'drm/rootfs/system/lib64/libCoreFP.so', { ageDays: 400 }); file(r, 'drm/hybris-linker/b'); file(r, 'drm/files/MUSIC_TOKEN');
     const res = runCleanup(r, { now: NOW });
-    for (const rel of ['wrapper', 'wrapper-data', 'webview-data', 'drm/rootfs', 'drm/hybris-linker']) assert.ok(!existsSync(path.join(r, rel)), rel);
+    for (const rel of ['wrapper', 'wrapper-data', 'webview-data', 'drm/hybris-linker']) assert.ok(!existsSync(path.join(r, rel)), rel);
+    assert.ok(existsSync(path.join(r, 'drm/rootfs/system/lib64/libCoreFP.so')), 'the downloaded FairPlay libraries are live');
     assert.ok(existsSync(path.join(r, 'drm/files/MUSIC_TOKEN')));
     assert.equal(res.errors, 0);
     rmSync(r, { recursive: true });

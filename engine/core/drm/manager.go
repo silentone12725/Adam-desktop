@@ -80,6 +80,9 @@ type DRMManager struct {
 	// warming ensures one background backend start at a time when the web session appears.
 	warming   atomic.Bool
 	signingIn atomic.Bool // a sign-in (Authenticate) is in progress
+	// cancelAsked remembers a cancel that arrived while the sign-in was still queued:
+	// SetCredentials clears the coordinator's own abort mark when the attempt starts.
+	cancelAsked atomic.Bool
 
 	// authSem (one slot) is held by every backend start and by a sign-out once the
 	// sign-in it aborted has returned: concurrent starts would Stop/Start the backend
@@ -372,6 +375,7 @@ func (m *DRMManager) Authenticate(ctx context.Context, creds Credentials) error 
 		return ErrSignInRunning
 	}
 	defer m.signingIn.Store(false)
+	m.cancelAsked.Store(false)
 	if until := m.session.SignInPausedUntil(); !until.IsZero() {
 		return &SignInPausedError{Until: until}
 	}
@@ -388,6 +392,12 @@ func (m *DRMManager) Authenticate(ctx context.Context, creds Credentials) error 
 func (m *DRMManager) authenticate(ctx context.Context, creds Credentials) error {
 	m.auth.SetCredentials(creds) // stored in AuthCoordinator; used if challenged
 	defer m.auth.ClearCredentials()
+	if m.cancelAsked.Load() {
+		if !m.session.HasSession() {
+			m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedOut}, Message: "sign-in cancelled"})
+		}
+		return fmt.Errorf("authenticate: %w", ErrSignInCancelled)
+	}
 	m.setManagerState(ManagerInitializing)
 	// Replace the previous attempt's outcome right away: a client that polls (or reconnects)
 	// must not read an earlier failure as this attempt's result.
@@ -472,6 +482,7 @@ func (m *DRMManager) CancelSignIn() bool {
 	if !m.signingIn.Load() {
 		return false
 	}
+	m.cancelAsked.Store(true) // before Abort: authenticate() reads it after SetCredentials
 	m.auth.Abort()
 	return true
 }

@@ -30,6 +30,10 @@ const KEEP_BEHIND: usize = 4 << 20;
 const MAX_AHEAD: usize = 16 << 20;
 /// How long between two reads of the live playlist.
 const POLL: Duration = Duration::from_secs(4);
+/// A live station is one long run of requests, so a single failed one is asked again, from a fresh playlist, after a
+/// growing pause. This many failures in a row end the stream.
+const RETRIES: u32 = 5;
+const RETRY_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
 
 /// One media segment with the key line and init map that apply to it.
 #[derive(Debug, Clone, PartialEq)]
@@ -476,65 +480,85 @@ fn run(
     token: &str,
     mut_: &str,
 ) -> Result<()> {
-    let master = String::from_utf8_lossy(&get(http, ctx, &assets.playlist_url, &[])?).into_owned();
-    // The first variant is the higher-rate AAC-LC one.
-    let variant = master
-        .split('\n')
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| resolve(&assets.playlist_url, l))
-        .ok_or_else(|| anyhow!("radio: no variant in playlist"))?;
+    let mut variant = String::new();
     let (mut next, mut started, mut key, mut key_id, mut wrote_hdr) = (0u64, false, Vec::new(), String::new(), false);
     let mut out = LiveWriter {
         live: live.clone(),
         ctx: ctx.clone(),
     };
+    let mut failures = 0;
     while ctx.err().is_none() {
-        let text = String::from_utf8_lossy(&get(http, ctx, &variant, &[])?).into_owned();
-        let segs = parse_radio_media(&variant, &text);
-        if segs.is_empty() {
-            bail!("radio: empty playlist");
-        }
-        // A list with an end is a recording (a radio episode): all of it, once.
-        let ended = text.lines().any(|l| l.trim() == "#EXT-X-ENDLIST");
-        if !started {
-            // Live: a few segments behind the edge, so playback has something to chew on.
-            next = if ended {
-                segs[0].seq
-            } else {
-                segs[segs.len().saturating_sub(3)].seq
-            };
-            started = true;
-        }
-        let from = next;
-        for sg in segs.iter().filter(|s| s.seq >= from) {
-            if ctx.err().is_some() {
-                return Ok(());
+        // One look at the playlist and at the segments that are new in it; true when there will be no more.
+        let mut pass = || -> Result<bool> {
+            if variant.is_empty() {
+                let master = String::from_utf8_lossy(&get(http, ctx, &assets.playlist_url, &[])?).into_owned();
+                // The first variant is the higher-rate AAC-LC one.
+                variant = master
+                    .split('\n')
+                    .map(str::trim)
+                    .find(|l| !l.is_empty() && !l.starts_with('#'))
+                    .map(|l| resolve(&assets.playlist_url, l))
+                    .ok_or_else(|| anyhow!("radio: no variant in playlist"))?;
             }
-            if sg.pssh.is_empty() {
-                bail!("radio: segment without a Widevine key line");
+            let text = String::from_utf8_lossy(&get(http, ctx, &variant, &[])?).into_owned();
+            let segs = parse_radio_media(&variant, &text);
+            if segs.is_empty() {
+                bail!("radio: empty playlist");
             }
-            if sg.pssh != key_id || key.is_empty() {
-                key = radio_key(http, ctx, &assets.key_server_url, &sg.pssh, &sg.key_uri, token, mut_)?;
-                key_id.clone_from(&sg.pssh);
+            // A list with an end is a recording (a radio episode): all of it, once.
+            let ended = text.lines().any(|l| l.trim() == "#EXT-X-ENDLIST");
+            if !started {
+                // Live: a few segments behind the edge, so playback has something to chew on.
+                next = if ended {
+                    segs[0].seq
+                } else {
+                    segs[segs.len().saturating_sub(3)].seq
+                };
+                started = true;
             }
-            let init = get(http, ctx, &sg.init_uri, &[])?;
-            let seg = get(http, ctx, &sg.uri, &[])?;
-            decrypt_mp4_streaming_opt(
-                ctx,
-                io::Cursor::new(init).chain(io::Cursor::new(seg)),
-                &key,
-                &mut out,
-                !wrote_hdr,
-            )
-            .map_err(|e| anyhow!("radio decrypt: {e}"))?;
-            wrote_hdr = true;
-            next = sg.seq + 1;
+            let from = next;
+            for sg in segs.iter().filter(|s| s.seq >= from) {
+                if ctx.err().is_some() {
+                    return Ok(true);
+                }
+                if sg.pssh.is_empty() {
+                    bail!("radio: segment without a Widevine key line");
+                }
+                if sg.pssh != key_id || key.is_empty() {
+                    key = radio_key(http, ctx, &assets.key_server_url, &sg.pssh, &sg.key_uri, token, mut_)?;
+                    key_id.clone_from(&sg.pssh);
+                }
+                let init = get(http, ctx, &sg.init_uri, &[])?;
+                let seg = get(http, ctx, &sg.uri, &[])?;
+                decrypt_mp4_streaming_opt(
+                    ctx,
+                    io::Cursor::new(init).chain(io::Cursor::new(seg)),
+                    &key,
+                    &mut out,
+                    !wrote_hdr,
+                )
+                .map_err(|e| anyhow!("radio decrypt: {e}"))?;
+                wrote_hdr = true;
+                next = sg.seq + 1;
+                failures = 0;
+            }
+            Ok(ended)
+        };
+        match pass() {
+            Ok(true) => break,
+            Ok(false) => {
+                failures = 0;
+                let _ = ctx.sleep(POLL);
+            }
+            Err(e) => {
+                failures += 1;
+                if failures >= RETRIES {
+                    return Err(e);
+                }
+                key_id.clear();
+                let _ = ctx.sleep(RETRY_PAUSE * failures);
+            }
         }
-        if ended {
-            break;
-        }
-        let _ = ctx.sleep(POLL);
     }
     Ok(())
 }
@@ -714,5 +738,32 @@ mod tests {
         assert!(!t.is_finished(), "held back while the reader is behind");
         cancel.cancel();
         t.join().unwrap();
+    }
+
+    struct Down(std::sync::atomic::AtomicU32);
+
+    impl bad_apple_http::HttpGet for Down {
+        fn get(&self, _: &Context, _: &str, _: &[(&str, &str)]) -> Result<HttpResponse> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            bail!("connection reset")
+        }
+    }
+
+    impl HttpClient for Down {
+        fn post(&self, _: &Context, _: &str, _: &[(&str, &str)], _: &[u8]) -> Result<HttpResponse> {
+            bail!("connection reset")
+        }
+    }
+
+    #[test]
+    fn a_failed_request_is_asked_again_before_the_station_ends() {
+        let http = Down(Default::default());
+        let assets = RadioAssets {
+            playlist_url: "https://host.example/a.m3u8".into(),
+            key_server_url: "https://host.example/key".into(),
+        };
+        let (live, _reader) = live();
+        assert!(run(&http, &Context::background(), &live, &assets, "t", "u").is_err());
+        assert_eq!(http.0.load(std::sync::atomic::Ordering::SeqCst), RETRIES);
     }
 }

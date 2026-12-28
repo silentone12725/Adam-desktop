@@ -199,6 +199,8 @@ pub struct Job {
     pub bytes_done: i64,
     pub bytes_total: i64,
     pub output: String,
+    /// Where the engine took the bytes from; empty when it wrote nothing (a file of that name was there already).
+    pub source: String,
     pub error: String,
 }
 
@@ -218,6 +220,7 @@ impl Job {
             bytes_done: n("bytesDone"),
             bytes_total: n("bytesTotal"),
             output: s("output"),
+            source: s("source"),
             error: s("error"),
         })
     }
@@ -362,6 +365,10 @@ pub struct AutoRetry {
     retried: HashSet<String>,
     tries: HashMap<String, u32>,
     due: HashMap<String, Instant>,
+    /// Retries just sent: id -> rounds left in which the queue may not list the new job yet.
+    sent: HashMap<String, u8>,
+    /// Finished jobs that have already cleared their song's count.
+    succeeded: HashSet<String>,
 }
 
 impl AutoRetry {
@@ -370,8 +377,13 @@ impl AutoRetry {
         let mut out = Vec::new();
         let live: HashSet<&str> = jobs.iter().map(|j| j.id.as_str()).collect();
         self.due.retain(|id, _| live.contains(id.as_str()));
+        self.sent.retain(|_, left| {
+            *left -= 1;
+            *left > 0
+        });
         for j in jobs {
-            if j.phase == Phase::Done {
+            // Once per job: a finished row stays in the list, and would let a later failing one of its song retry for ever.
+            if j.phase == Phase::Done && self.succeeded.insert(j.id.clone()) {
                 self.tries.remove(&j.asset_id);
             }
             let can = j.phase == Phase::Failed
@@ -387,6 +399,7 @@ impl AutoRetry {
                 self.due.remove(&j.id);
                 *self.tries.entry(j.asset_id.clone()).or_default() += 1;
                 self.retried.insert(j.id.clone());
+                self.sent.insert(j.id.clone(), 2);
                 out.push(j.id.clone());
             }
         }
@@ -397,6 +410,7 @@ impl AutoRetry {
     pub fn manual(&mut self, id: &str) {
         self.retried.insert(id.to_owned());
         self.due.remove(id);
+        self.sent.insert(id.to_owned(), 2);
     }
 
     /// Seconds until the automatic retry of `id`, when one is waiting.
@@ -406,6 +420,11 @@ impl AutoRetry {
 
     pub fn pending(&self, id: &str) -> bool {
         self.due.contains_key(id)
+    }
+
+    /// A retry of `id` is waiting or on its way: its song is not settled yet.
+    pub fn unsettled(&self, id: &str) -> bool {
+        self.pending(id) || self.sent.contains_key(id)
     }
 }
 
@@ -751,6 +770,7 @@ mod tests {
             bytes_done: 0,
             bytes_total: 0,
             output: String::new(),
+            source: String::new(),
             error: String::new(),
         }
     }
@@ -906,6 +926,39 @@ mod tests {
         r.tick(&off, t0, false, d);
         assert!(r.tick(&off, t0 + d * 10, false, d).is_empty());
         assert!(!r.pending("z"));
+    }
+
+    #[test]
+    fn a_song_is_unsettled_until_its_retry_is_listed() {
+        let mut r = AutoRetry::default();
+        let t0 = Instant::now();
+        let d = Duration::from_secs(1);
+        let jobs = vec![job("a", "1", Phase::Failed, 1)];
+        r.tick(&jobs, t0, true, d);
+        assert_eq!(r.tick(&jobs, t0 + d, true, d), vec!["a"]);
+        assert!(r.unsettled("a"), "the new job is not in the queue yet");
+        r.tick(&jobs, t0 + d * 2, true, d);
+        assert!(r.unsettled("a"));
+        r.tick(&jobs, t0 + d * 3, true, d);
+        assert!(!r.unsettled("a"), "a retry that never arrived is given up");
+        r.manual("b");
+        assert!(r.unsettled("b"));
+    }
+
+    #[test]
+    fn an_old_success_does_not_let_a_failing_song_retry_for_ever() {
+        let mut r = AutoRetry::default();
+        let mut t = Instant::now();
+        let d = Duration::from_secs(15);
+        let mut retried = 0;
+        for n in 1..8 {
+            let jobs = vec![done("ok", "7", 0, "/x.m4a"), job(&format!("j{n}"), "7", Phase::Failed, n)];
+            r.tick(&jobs, t, true, d);
+            t += d;
+            retried += r.tick(&jobs, t, true, d).len();
+            t += d;
+        }
+        assert_eq!(retried, MAX_AUTO_RETRIES as usize);
     }
 
     #[test]

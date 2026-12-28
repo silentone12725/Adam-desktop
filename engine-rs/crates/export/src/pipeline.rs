@@ -1006,8 +1006,13 @@ impl Manager {
         }
 
         // ── format conversion (optional) ──
+        let mut original = None; // the ALAC file kept beside the FLAC (keep_original)
         if opts.convert_to_flac && req.capabilities.lossless && !req.capabilities.video {
+            let source = tmp_path.clone();
             (tmp_path, final_path) = self.convert_flac(ctx, req, meta, &lrc, &tmp_path, &final_path);
+            if opts.keep_original && tmp_path != source {
+                original = Some(RemoveOnDrop(source)); // gone already once it has been moved
+            }
         }
 
         // ── move the temp file into place ──
@@ -1029,6 +1034,12 @@ impl Manager {
         // enforced atomically here.
         match move_no_clobber(Path::new(&tmp_path), &final_path, &opts.overwrite_policy) {
             Ok(dest) => {
+                if let Some(o) = &original {
+                    let m4a = format!("{}.m4a", dest.strip_suffix(ext_of(&dest)).unwrap_or(&dest));
+                    if let Err(e) = move_no_clobber(Path::new(&o.0), &m4a, &opts.overwrite_policy) {
+                        eprintln!("export {}: could not keep the original: {e}", req.asset_id);
+                    }
+                }
                 // The sidecar goes beside the file where it landed (not where it was meant to go: a rename policy moves it),
                 // after the move, and never over something else.
                 if opts.save_lrc_sidecar && !lrc.is_empty() {
@@ -1123,6 +1134,15 @@ impl Manager {
                 (tmp_path.to_owned(), kept)
             }
         }
+    }
+}
+
+/// Removes a temp file however the job ends.
+struct RemoveOnDrop(String);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
     }
 }
 

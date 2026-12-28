@@ -25,5 +25,5 @@ func PrivateTemp() (string, error) {
 
 func privateDir(dir string) bool {
 	fi, err := os.Lstat(dir) // Lstat: a symlink is not a directory we made
-	return err == nil && fi.IsDir() && fi.Mode().Perm()&0o077 == 0 && ownedByUser(fi)
+	return err == nil && fi.IsDir() && privateToUser(fi)
 }

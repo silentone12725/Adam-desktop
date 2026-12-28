@@ -233,6 +233,22 @@ impl AppleMusicProvider {
         self
     }
 
+    /// Another provider with everything this one was built with.
+    fn duplicate(&self) -> AppleMusicProvider {
+        let mut p = AppleMusicProvider::new(
+            self.http.clone(),
+            self.fp.clone(),
+            self.dialer.clone(),
+            self.acct.clone(),
+        );
+        p.fast = self.fast.clone();
+        p.opts = self.opts;
+        p.spatial = self.spatial.clone();
+        p.open_master = self.open_master.clone();
+        p.getenv = self.getenv;
+        p
+    }
+
     fn get(&self) -> &dyn HttpGet {
         &*self.http
     }
@@ -276,7 +292,7 @@ impl AppleMusicProvider {
                 req
             };
         let token = self.resolve_token(ctx, &req.token)?;
-        let key = FastStart::key(
+        let mut key = FastStart::key(
             &req.asset_id,
             &req.storefront,
             &req.language,
@@ -284,6 +300,14 @@ impl AppleMusicProvider {
             req.hi_res,
             req.atmos,
             &req.mut_,
+        );
+        // The settings that pick the rendition are part of the answer too: an entry outlives a restart.
+        let o = self.opts;
+        key += &format!(
+            "|{}{}{}",
+            o.alac_max,
+            u8::from(o.device_hls),
+            u8::from(o.device_hls_all)
         );
         if let Some(fs) = &self.fast
             && let Some(entry) = fs.get(&key)
@@ -486,27 +510,18 @@ impl AppleMusicProvider {
     /// A session built from a cached entry, whose tracks fall back to resolving the song again if the playlist the entry names
     /// will not open (it has expired, or moved): the entry is dropped and the song is resolved and opened afresh, once.
     fn healing(&self, req: &OpenRequest, key: &str, fs: Arc<FastStart>, mut s: Session) -> Session {
-        let parts = (
-            self.http.clone(),
-            self.fp.clone(),
-            self.dialer.clone(),
-            self.acct.clone(),
-            self.getenv,
-        );
+        // The second resolution must go the way the first did: same settings and the same spatial renderer.
+        let again = Arc::new(self.duplicate());
         for t in &mut s.tracks {
             let inner = t.open.clone();
-            let (req, key, fs, parts) = (req.clone(), key.to_owned(), fs.clone(), parts.clone());
+            let (req, key, fs, again) = (req.clone(), key.to_owned(), fs.clone(), again.clone());
             t.open = Arc::new(move |ctx: &Context| match inner(ctx) {
                 Ok(stream) => Ok(stream),
                 // A cancelled request is not a stale entry.
                 Err(e) if ctx.err().is_none() => {
                     eprintln!("[fast-start] {key}: the cached playlist would not open ({e}); resolving the song again");
                     fs.forget(&key);
-                    let mut p =
-                        AppleMusicProvider::new(parts.0.clone(), parts.1.clone(), parts.2.clone(), parts.3.clone());
-                    p.getenv = parts.4;
-                    p.fast = Some(fs.clone());
-                    let mut fresh = p.open_song(ctx, &req)?;
+                    let mut fresh = again.open_song(ctx, &req)?;
                     let track = fresh
                         .tracks
                         .pop()

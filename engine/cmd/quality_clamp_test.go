@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"engine/core/drm"
+	"engine/core/playback"
 )
 
 func TestClampQuality(t *testing.T) {
@@ -89,5 +90,21 @@ func TestInvalidateALACCacheRemovesBothTiersOnce(t *testing.T) {
 	invalidateALACCacheIfStale(dir)
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("a current-version cache file was removed: %v", err)
+	}
+}
+
+// A rendered Atmos track must never share a cache file with the plain track of its codec, or with another layout.
+func TestRenderedAtmosCachesApart(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range []playback.Session{
+		{Codec: "aac"}, {Codec: "aac", SpatialAudio: "binaural"}, {Codec: "atmos"},
+		{Codec: "atmos", SpatialAudio: "binaural-lossless"}, {Codec: "atmos", SpatialAudio: "speakers-5.1"},
+		{Codec: "atmos", SpatialAudio: "speakers-7.1"},
+	} {
+		q := sessionCacheQualifier(&s)
+		if seen[q] {
+			t.Errorf("%s/%s shares the qualifier %q", s.Codec, s.SpatialAudio, q)
+		}
+		seen[q] = true
 	}
 }

@@ -1260,7 +1260,7 @@ fn fast_key_of(r: &OpenRequest) -> String {
         r.hi_res,
         r.atmos,
         &r.mut_,
-    )
+    ) + "|000"
 }
 
 #[test]
@@ -1365,6 +1365,31 @@ fn a_stale_entry_heals_itself_once_when_its_playlist_will_not_open() {
         "https://cdn.test/alac_44.m3u8",
         "the good answer is kept"
     );
+}
+
+#[test]
+fn healing_resolves_with_the_same_settings_as_the_first_time() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let rq = OpenRequest {
+        hi_res: true,
+        ..lossless_req()
+    };
+    fast.put(
+        &(FastStart::key("1", "us", "", true, true, false, "mut") + "|4800000"),
+        FastStartEntry::new("alac", "https://cdn.test/gone.m3u8"),
+    );
+    let p = lossless_provider(&r, true)
+        .with_options(ProviderOptions {
+            alac_max: 48_000,
+            ..Default::default()
+        })
+        .with_fast_start(fast);
+    let ctx = Context::background();
+    let s = p.open_song(&ctx, &rq).unwrap();
+    (s.tracks[0].open)(&ctx).expect("healed within the rate limit");
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 1);
+    assert_eq!(r.count("https://cdn.test/alac_192.m3u8"), 0);
 }
 
 #[test]

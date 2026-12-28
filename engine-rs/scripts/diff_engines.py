@@ -1379,7 +1379,7 @@ def main():
             print(f"NOTE  {n}")
         print(f"{rep.passed} equal, {len(rep.fails)} different, {len(c.exceptions)} excepted, {len(rep.notes)} notes")
         if a.update_exceptions:
-            json.dump({w[len('parser '):]: "unreviewed" for w, _ in rep.fails if w.startswith("parser ")}, open(EXC, "w"), indent=2)
+            json.dump({**c.exceptions, **{w[len('parser '):]: "unreviewed" for w, _ in rep.fails if w.startswith("parser ")}}, open(EXC, "w"), indent=2)
         sys.exit(1 if rep.fails else 0)
     finally:
         if a.keep:

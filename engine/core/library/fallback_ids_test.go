@@ -8,6 +8,7 @@ import (
 // The catalog ID is taken from whichever field Apple filled in.
 func TestIngestCatalogIDFallbacks(t *testing.T) {
 	s := New(t.TempDir())
+	t.Cleanup(s.bg.Wait) // the background save must finish before the temp dir is removed
 	item := func(raw string) (it amItem) {
 		if err := json.Unmarshal([]byte(raw), &it); err != nil {
 			t.Fatal(err)
@@ -56,6 +57,7 @@ func TestLoadIsAllOrNothingPerTable(t *testing.T) {
 	full.save()
 	for _, table := range []string{"songs", "albums", "playlists", "playlist_tracks", "meta"} {
 		s := New(t.TempDir())
+		t.Cleanup(s.bg.Wait) // the background save must finish before the temp dir is removed
 		s.keyPath, s.encPath = full.keyPath, full.encPath
 		if _, err := s.db.Exec("DROP TABLE " + table); err != nil {
 			t.Fatal(err)
@@ -76,6 +78,7 @@ func TestLoadIsAllOrNothingPerTable(t *testing.T) {
 // An error part way through a table is reported and does not stop the store answering.
 func TestReadErrorPartWayThroughATable(t *testing.T) {
 	s := New(t.TempDir())
+	t.Cleanup(s.bg.Wait) // the background save must finish before the temp dir is removed
 	const bad = "abs(-9223372036854775807-1)"
 	for _, q := range []string{
 		"DROP TABLE songs",

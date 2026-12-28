@@ -768,12 +768,12 @@ pub fn maybe_ping(t: &dyn Transport) -> bool {
         return false;
     }
     let Some(base) = endpoint() else { return false };
-    let level = level().unwrap_or(Level::Minimal);
+    let chosen = level().unwrap_or(Level::Minimal);
     let mut input = collect();
-    if level == Level::Standard {
+    if chosen == Level::Standard {
         input.down_bucket = speed_bucket(t, &base);
     }
-    let ping = build_ping(&input, &ids(), level);
+    let ping = build_ping(&input, &ids(), chosen);
     let Some(device) = ping["deviceId"].as_str().map(str::to_owned) else { return false };
     let challenge = match t.get(&format!("{base}/v1/challenge")) {
         Ok((200, body)) => serde_json::from_str::<Value>(&body).ok().and_then(|v| parse_challenge(&v)),
@@ -787,16 +787,16 @@ pub fn maybe_ping(t: &dyn Transport) -> bool {
         log::warn!("telemetry: proof of work not solved in time");
         return false;
     };
-    // The proof takes a moment: the user may have switched telemetry off meanwhile, and a ping now would recreate what
-    // `forget` just deleted.
-    if !enabled() {
+    // The proof takes a moment: the user may have switched telemetry off, or down to minimal, meanwhile, and a ping now
+    // would recreate what `forget` just deleted.
+    if level() != Some(chosen) {
         return false;
     }
     let mut body = ping;
     body["pow"] = json!({ "challenge": challenge, "counter": counter });
     match t.post(&format!("{base}/v1/ping"), &body.to_string()) {
         Ok((200..=299, _)) => {
-            if !enabled() {
+            if level() != Some(chosen) {
                 forget(t);
                 return false;
             }
@@ -1113,6 +1113,22 @@ mod tests {
         assert!(needs_prompt());
         decide(None, &t);
         assert!(!needs_prompt() && !enabled());
+        // Turned down from Full while the proof was being solved: the Full ping is not sent.
+        struct Downgrade<'a>(&'a Fake);
+        impl Transport for Downgrade<'_> {
+            fn get(&self, url: &str) -> Result<(u16, String), String> {
+                set_level(Some(Level::Minimal), self.0);
+                self.0.get(url)
+            }
+            fn post(&self, url: &str, body: &str) -> Result<(u16, String), String> {
+                self.0.post(url, body)
+            }
+        }
+        set_level(Some(Level::Standard), &t);
+        let n = t.sent.borrow().len();
+        assert!(!maybe_ping(&Downgrade(&t)));
+        assert!(t.sent.borrow()[n..].iter().all(|(url, _)| url.ends_with("/v1/forget")));
+        set_level(None, &t);
         // An older consent version asks again (is off).
         set_enabled(true, &t);
         crate::prefs::set(VERSION_KEY, Value::String("1".into()));

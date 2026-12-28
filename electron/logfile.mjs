@@ -13,6 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import util from 'node:util';
 import { execFileSync } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import { sanitize } from './sanitize.mjs';
 
 export const LIMITS = Object.freeze({
@@ -45,8 +46,9 @@ export function createLineAssembler(emit, { maxBytes = LIMITS.RECORD } = {}) {
     let skipping = false;
     let skipped = 0;
     const dropMarker = (n) => `[line dropped, ${n} bytes]`;
+    const decoder = new StringDecoder('utf8'); // a character split between two chunks stays whole
     function push(chunk) {
-        const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+        const text = typeof chunk === 'string' ? chunk : decoder.write(Buffer.from(chunk));
         let pos = 0;
         while (pos < text.length) {
             const nl = text.indexOf('\n', pos);
@@ -69,6 +71,8 @@ export function createLineAssembler(emit, { maxBytes = LIMITS.RECORD } = {}) {
         }
     }
     function flush() {
+        const rest = decoder.end();
+        if (rest) push(rest);
         if (skipping) emit(dropMarker(skipped));
         else if (bufBytes) emit(buf.replace(/\r$/, ''));
         buf = ''; bufBytes = 0; skipping = false; skipped = 0;

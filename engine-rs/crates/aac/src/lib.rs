@@ -833,7 +833,13 @@ fn find_asc(moov: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Walks MPEG-4 descriptors: `ES_Descriptor` (3) holds `DecoderConfigDescriptor` (4), which holds the config (5).
-fn descriptor_asc(mut d: &[u8]) -> Option<Vec<u8>> {
+/// A real `esds` nests three deep; a damaged one must not recurse until the stack runs out.
+fn descriptor_asc(d: &[u8]) -> Option<Vec<u8>> {
+    descriptor_within(d, 8)
+}
+
+fn descriptor_within(mut d: &[u8], depth: u8) -> Option<Vec<u8>> {
+    let depth = depth.checked_sub(1)?;
     while d.len() >= 2 {
         let tag = d[0];
         let (len, used) = varlen(&d[1..])?;
@@ -852,13 +858,13 @@ fn descriptor_asc(mut d: &[u8]) -> Option<Vec<u8>> {
                 if flags & 0x20 != 0 {
                     off += 2;
                 }
-                if let Some(v) = descriptor_asc(body.get(off..)?) {
+                if let Some(v) = descriptor_within(body.get(off..)?, depth) {
                     return Some(v);
                 }
             }
             // objectTypeIndication, streamType, bufferSizeDB (3), maxBitrate, avgBitrate, then more descriptors
             4 => {
-                if let Some(v) = descriptor_asc(body.get(13..)?) {
+                if let Some(v) = descriptor_within(body.get(13..)?, depth) {
                     return Some(v);
                 }
             }

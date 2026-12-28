@@ -377,6 +377,7 @@ pub fn preload(
     user_token: &str,
     crossfade_ms: u32,
     adaptive: bool,
+    turn: u64,
 ) -> Result<String> {
     ensure()?;
     let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), quality_prefs());
@@ -386,6 +387,11 @@ pub fn preload(
         .as_str()
         .ok_or_else(|| anyhow!("no session id"))?
         .to_owned();
+    // Something else may have been asked for since the song was chosen: it must not be queued behind that.
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if overtaken(turn) {
+        return Err(anyhow!("something else was played"));
+    }
     taken(&id);
     call(
         "POST",
@@ -397,6 +403,11 @@ pub fn preload(
     }
     set_spatial(&QUEUED_SPATIAL, session["spatialAudio"].as_str().unwrap_or_default());
     Ok(id)
+}
+
+/// Where the requests to play or stop stand: what [`preload`] is told, read when the next song is chosen.
+pub fn play_turn() -> u64 {
+    PLAY_GEN.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Takes back the preloaded track (the queue changed under it). True when the engine let it go.
@@ -513,10 +524,15 @@ fn overtaken(mine: u64) -> bool {
     PLAY_GEN.load(std::sync::atomic::Ordering::SeqCst) != mine
 }
 
-/// Opens a video, which takes the player over as it opens. It does so with the load lock held, so that nothing newer
-/// loads meanwhile; one already overtaken is not opened, and one overtaken while it opened is stopped before the newer
-/// request loads.
-fn video_turn<T>(mine: u64, open: impl FnOnce() -> Result<T>, stop: impl FnOnce(T)) -> Result<T> {
+/// Opens a video, which takes the player over as it opens, and keeps it (`keep` puts it in [`MV`]). It does so with the
+/// load lock held, so that nothing newer loads meanwhile; one already overtaken is not opened, and one overtaken while
+/// it opened is stopped before the newer request loads.
+fn video_turn<T, R>(
+    mine: u64,
+    open: impl FnOnce() -> Result<T>,
+    stop: impl FnOnce(T),
+    keep: impl FnOnce(T) -> Result<R>,
+) -> Result<R> {
     let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let late = || anyhow!("something else was played");
     if overtaken(mine) {
@@ -527,7 +543,26 @@ fn video_turn<T>(mine: u64, open: impl FnOnce() -> Result<T>, stop: impl FnOnce(
         stop(video);
         return Err(late());
     }
-    Ok(video)
+    let kept = keep(video)?;
+    // A newer request looks for a video to stop without waiting for this lock: it may have looked before this one was kept.
+    if overtaken(mine) {
+        mv_stop();
+        return Err(late());
+    }
+    Ok(kept)
+}
+
+/// Makes `mv` the video playing.
+#[cfg(not(test))]
+fn keep_video(mv: bad_apple_server::mvplay::Mv) -> Result<MvInfo> {
+    mv.set_speed(local_speed());
+    let info = mv.info().clone();
+    if let Ok(mut cur) = SESSION.lock() {
+        cur.clone_from(&info.session_id);
+    }
+    *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+    apply_volume();
+    Ok(info)
 }
 
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
@@ -712,6 +747,10 @@ pub fn video_file_start(path: &std::path::Path) -> Result<MvInfo> {
         mv.read_captions(remux, base_ms);
     }
     *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+    if overtaken(mine) {
+        mv_stop();
+        return Err(anyhow!("something else was played"));
+    }
     Ok(MvInfo {
         session_id: id,
         duration_ms: length,
@@ -939,19 +978,12 @@ pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str,
             media_user_token: user_token.to_owned(),
             max_height,
         };
-        let mv = video_turn(
+        video_turn(
             mine,
             || bad_apple_server::mvplay::Mv::start(&srv.engine, &request).map_err(|e| anyhow!("{e}")),
             |mv| mv.stop(),
-        )?;
-        mv.set_speed(local_speed());
-        let info = mv.info().clone();
-        if let Ok(mut cur) = SESSION.lock() {
-            cur.clone_from(&info.session_id);
-        }
-        *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
-        apply_volume();
-        Ok(info)
+            keep_video,
+        )
     }
 }
 
@@ -969,19 +1001,12 @@ pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> 
     #[cfg(not(test))]
     {
         let srv = server()?;
-        let mv = video_turn(
+        video_turn(
             mine,
             || bad_apple_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height).map_err(|e| anyhow!("{e}")),
             |mv| mv.stop(),
-        )?;
-        mv.set_speed(local_speed());
-        let info = mv.info().clone();
-        if let Ok(mut cur) = SESSION.lock() {
-            cur.clone_from(&info.session_id);
-        }
-        *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
-        apply_volume();
-        Ok(info)
+            keep_video,
+        )
     }
 }
 
@@ -1021,8 +1046,13 @@ pub fn mv_stop() {
 /// The level last asked for (percent, 0 when muted).
 static VOLUME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(100);
 
-pub fn set_volume(v: i64) {
+/// The level the next track starts at, without asking the player anything: for the level saved by the last session.
+pub fn remember_volume(v: i64) {
     VOLUME.store(v, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn set_volume(v: i64) {
+    remember_volume(v);
     apply_volume();
 }
 
@@ -1763,12 +1793,22 @@ mod fake_engine_tests {
     #[test]
     fn the_next_song_is_queued_behind_the_one_playing() {
         let _e = engine();
-        let id = preload("456", "us", "dev", "user", 6000, false).unwrap();
+        let id = preload("456", "us", "dev", "user", 6000, false, play_turn()).unwrap();
         assert_eq!(id, "sess-1");
         assert_eq!(*QUEUED.lock().unwrap(), "sess-1");
         let load = fake::SEEN.lock().unwrap().iter().rev().find(|(_, p, _)| p == "/api/v1/vlc/load").and_then(|x| x.2.clone()).unwrap();
         assert_eq!((load["queueNext"].clone(), load["crossfadeMs"].clone()), (json!(true), json!(6000)));
         QUEUED.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_next_song_chosen_before_something_else_was_played_is_not_queued() {
+        let _e = engine();
+        let turn = play_turn();
+        stop();
+        let loads = sent("/api/v1/vlc/load");
+        assert!(preload("456", "us", "dev", "user", 0, false, turn).is_err());
+        assert_eq!(sent("/api/v1/vlc/load"), loads);
     }
 
     #[test]
@@ -1826,7 +1866,7 @@ mod fake_engine_tests {
         let _e = fake::install(|_, _, _| Some((500, "boom".into())));
         assert!(start("1", "us", "d", "u").is_err());
         assert!(radio("ra.1", "", true, "d", "u").is_err());
-        assert!(preload("1", "us", "d", "u", 0, false).is_err());
+        assert!(preload("1", "us", "d", "u", 0, false, play_turn()).is_err());
         assert!(auth().is_none() && clock().is_none());
         assert!(!seek(1));
     }
@@ -1835,7 +1875,7 @@ mod fake_engine_tests {
     fn an_answer_without_a_session_id_is_an_error() {
         let _e = fake::install(|_, p, _| (p == "/api/v1/playback").then(|| (200, "{}".to_owned())).or(Some((200, "{}".into()))));
         assert!(start("1", "us", "d", "u").is_err());
-        assert!(preload("1", "us", "d", "u", 0, false).is_err());
+        assert!(preload("1", "us", "d", "u", 0, false, play_turn()).is_err());
     }
 }
 
@@ -1872,14 +1912,17 @@ mod overtaken_tests {
         // Overtaken before its turn: not opened at all.
         let mine = new_play();
         new_play();
-        assert!(video_turn(mine, || { opened += 1; Ok(()) }, |()| stopped += 1).is_err());
+        assert!(video_turn(mine, || { opened += 1; Ok(()) }, |()| stopped += 1, Ok).is_err());
         assert_eq!((opened, stopped), (0, 0));
         // Overtaken while it opened: stopped again.
         let mine = new_play();
-        assert!(video_turn(mine, || { new_play(); opened += 1; Ok(()) }, |()| stopped += 1).is_err());
+        assert!(video_turn(mine, || { new_play(); opened += 1; Ok(()) }, |()| stopped += 1, Ok).is_err());
         assert_eq!((opened, stopped), (1, 1));
         let mine = new_play();
-        assert!(video_turn(mine, || Ok(()), |()| stopped += 1).is_ok());
+        assert!(video_turn(mine, || Ok(()), |()| stopped += 1, Ok).is_ok());
         assert_eq!(stopped, 1);
+        // Overtaken while it was being kept: not reported as playing.
+        let mine = new_play();
+        assert!(video_turn(mine, || Ok(()), |()| stopped += 1, |()| { new_play(); Ok(()) }).is_err());
     }
 }

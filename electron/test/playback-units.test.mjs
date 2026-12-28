@@ -128,6 +128,12 @@ test('media hotkeys drive MusicKit; typing and modified keys are left alone', as
     shared._hotkeyCapture = (k) => { captured = k; };
     key('Escape');
     assert.equal(captured, null);
+    // During a music video the sound comes from the video's own audio element.
+    const mv = { volume: 0.5 };
+    shared._activeMvControls = mv;
+    key('ArrowUp');
+    assert.ok(mv.volume > 0.54, 'the volume key reaches the music video');
+    shared._activeMvControls = null;
     await hot._hotkeySaveBindings();
     assert.equal(JSON.parse(bridgeStore.get('hotkeyBindings')).love, 'k');
     Object.assign(mk, saved);
@@ -285,6 +291,18 @@ test('Sound Check attenuates loud tracks, through WebAudio or the VLC volume, an
         assert.equal(sc._scFactor, 1);
     }
     shared._vlcMode = false;
+});
+
+test('a loudness that arrives after the track changed is dropped', async () => {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    page.route('GET', /\/playback\/[^/]+\/audio$/, async () => { await gate; return new Response(loudnessFile(-8)); });
+    shared._sessionId = 'sc-old';
+    const pending = sc._scApplyForTrack();
+    shared._sessionId = 'sc-new';
+    release();
+    await pending;
+    assert.equal(sc._scFactor, 1);
 });
 
 test('the saved equaliser is applied to the song element and to music-video audio, and removed again', async () => {

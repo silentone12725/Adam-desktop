@@ -70,10 +70,6 @@
       {
         "from": "../drm/stubs/out",
         "to": "android-stubs"
-      },
-      {
-        "from": "../drm/hybris-linker",
-        "to": "hybris-linker"
       }
     ],
     "linux": {
@@ -101,6 +97,10 @@
         "x-scheme-handler/itpc"
       ],
       "extraResources": [
+        {
+          "from": "../drm/hybris-linker",
+          "to": "hybris-linker"
+        },
         {
           "from": "dist/resources/engine",
           "to": "engine"

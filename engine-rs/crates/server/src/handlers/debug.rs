@@ -159,11 +159,12 @@ mod tests {
                 }
             })
         };
-        let busy = std::thread::spawn(|| profile(&req("seconds=1")));
-        std::thread::sleep(Duration::from_millis(300));
-        // a second request while one is sampling is refused, as Go refuses a second CPU profile
+        // While a profile is being sampled another is refused, as Go refuses a second CPU profile. The sampler is held here
+        // itself: a second request timed against a first one could get in ahead of it on a busy machine.
+        let held = pprof::ProfilerGuardBuilder::default().build().expect("the sampler");
         assert_eq!(profile(&req("seconds=1")).status, 500);
-        let r = busy.join().unwrap();
+        drop(held);
+        let r = profile(&req("seconds=1"));
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         spin.join().unwrap();
         assert_eq!(r.status, 200);

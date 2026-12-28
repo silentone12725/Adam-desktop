@@ -729,6 +729,10 @@ func DownloadMVSegmentsStreaming(ctx context.Context, urls []string, w io.Writer
 		log.Printf("[dl] mv#%d stream done size=%dB elapsed=%.2fs", idx, n, time.Since(t1).Seconds())
 		idx++
 	}
+	// The producer stops queuing when ctx is cancelled, so a short count is a truncated stream, not a finished one.
+	if idx != len(urls) {
+		return fmt.Errorf("stopped after %d of %d segments: %w", idx, len(urls), ctx.Err())
+	}
 	return nil
 }
 

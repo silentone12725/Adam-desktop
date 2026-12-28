@@ -332,6 +332,19 @@ test('an early end is reloaded from where it stopped; an expired session is reop
     }
 });
 
+test('a pause pressed while a lossless reload is on its way is sent again after it', async () => {
+    const audio = document.getElementById('apple-music-player');
+    page.route('GET', /\/vlc\/time$/, () => ({ state: 'ended', posMs: 50000, lengthMs: 200000, audioPlayed: 1, eof: false }));
+    page.route('POST', /\/vlc\/load$/, () => { shared._vlcPaused = true; return new Response('', { status: 200 }); });
+    page.route('POST', /\/vlc\/pause$/, () => new Response('', { status: 200 }));
+    reset(); Object.assign(shared, { _vlcMode: true, _vlcPosMs: 50000, _vlcRetryCount: 0, _vlcSeekFrozen: false, _vlcPaused: false, _currentAssetId: '5' });
+    const n = sent(page, 'POST', /\/vlc\/pause$/).length;
+    poll.startVLCPoll(audio);
+    await until(() => sent(page, 'POST', /\/vlc\/pause$/).length > n, 8000);
+    shared._vlcMode = false; shared._vlcPaused = false;
+    (await mod('mv-player')).stopVLCPoll();
+});
+
 test('the last audible VLC volume is remembered; silence is not', async () => {
     const vlcState = await mod('vlc-state');
     vlcState._rememberVlcVolume(73);

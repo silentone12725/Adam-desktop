@@ -28,6 +28,10 @@ if ! ls "$LIBDIR"/libvlc.so.5.* >/dev/null 2>&1 || [ ! -d "$SRC" ]; then
 fi
 
 echo "Bundling VLC libs → $DEST ..."
+# A bundle left by a failed or interrupted run would be taken as complete next time and shipped unchecked.
+complete=0
+trap '[ "$complete" = 1 ] || rm -rf "$DEST"' EXIT
+rm -rf "$DEST"
 mkdir -p "$DEST"
 cp "$LIBDIR"/libvlc.so.5.* "$LIBDIR"/libvlccore.so.9.* "$DEST/"
 (cd "$DEST" && ln -sf libvlc.so.5.*.* libvlc.so.5 && ln -sf libvlccore.so.9.*.* libvlccore.so.9)
@@ -152,4 +156,5 @@ done < <(find "$DEST" -type f \( -name '*.so' -o -name '*.so.*' \))
 # Regenerate the plugin cache so VLC does not scan on every start.
 vlc-cache-gen "$P" 2>/dev/null || true
 
+complete=1
 echo "VLC bundled: $(du -sh "$DEST" | cut -f1)"

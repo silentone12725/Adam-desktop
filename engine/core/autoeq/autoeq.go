@@ -108,7 +108,20 @@ func SaveSettings(s *Settings) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "eq.json"), raw, 0o600)
+	// Through a temp file of its own: a reader, or a crash, never meets half a file.
+	f, err := os.CreateTemp(dir, "eq.json.*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // gone already once renamed
+	_, err = f.Write(raw)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, "eq.json"))
 }
 
 // FFmpegChain returns the FFmpeg -af filter fragment for the current EQ settings.

@@ -640,8 +640,10 @@ impl App {
             return;
         }
         let Some((dev, user)) = mv_tokens(&id) else {
+            mv.hold = false;
             return;
         };
+        let serial = self.mv_serial;
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
@@ -657,7 +659,14 @@ impl App {
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                if started.is_err() {
+                // The player was closed while the video reopened: it must not play on with nothing showing it.
+                if app.mv.is_none() {
+                    if started.is_ok() {
+                        cx.background_executor().spawn(async { crate::engine::mv_stop() }).detach();
+                    }
+                // Another player has been opened since: this answer is not about it.
+                } else if app.mv_serial != serial {
+                } else if started.is_err() {
                     app.close_mv(cx);
                 } else if let Some(mv) = app.mv.as_mut() {
                     mv.hold = false;
@@ -715,11 +724,8 @@ impl App {
                 let f = ((x - (left + 30.)) / 60.).clamp(0., 1.);
                 self.volume = (f * 100.).round() as i64;
                 self.muted = self.volume == 0;
-                let v = self.volume;
+                self.send_volume(cx);
                 cx.notify();
-                cx.background_executor()
-                    .spawn(async move { crate::engine::set_volume(v) })
-                    .detach();
             }
             None => {}
         }

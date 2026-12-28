@@ -154,6 +154,20 @@ fn state_for(e: &Engine, id: &str) -> Option<Arc<VsegState>> {
     e.vseg_states.lock().unwrap_or_else(|x| x.into_inner()).get(id).cloned()
 }
 
+/// `stopIfReleased`: drops the producers of a session that ended while they were being set up. Its release hook has already
+/// run, so nothing else would stop them.
+fn stop_if_released(e: &Arc<Engine>, id: &str) -> bool {
+    if e.pm.as_ref().is_none_or(|pm| pm.get_session(id).is_some()) {
+        return false;
+    }
+    stop_session(e, id);
+    true
+}
+
+fn released(id: &str) -> String {
+    format!("session {id} was released")
+}
+
 /// `ensureVsegSession`: the existing active session, or a new state with a base (from-0) producer. Concurrent callers on the
 /// same session id get the same active session.
 fn ensure_session(e: &Arc<Engine>, id: &str, asset_id: &str) -> Result<Arc<VsegSession>, String> {
@@ -215,6 +229,9 @@ fn ensure_session(e: &Arc<Engine>, id: &str, asset_id: &str) -> Result<Arc<VsegS
     }
     let (e2, id2, asset2, b2) = (e.clone(), id.to_owned(), asset_id.to_owned(), base.clone());
     std::thread::spawn(move || run_producer(&e2, &ctx, &id2, &asset2, 0.0, &b2));
+    if stop_if_released(e, id) {
+        return Err(released(id));
+    }
     eprintln!("[vseg] base producer started id={id} assetID={asset_id}");
     Ok(base)
 }
@@ -562,6 +579,9 @@ fn start_session_from(e: &Arc<Engine>, id: &str, asset_id: &str, start_sec: f64)
     // step back twice.
     let (e2, id2, asset2, s2) = (e.clone(), id.to_owned(), asset_id.to_owned(), seek.clone());
     std::thread::spawn(move || run_producer(&e2, &ctx, &id2, &asset2, start_sec, &s2));
+    if stop_if_released(e, id) {
+        return Err(released(id));
+    }
     eprintln!("[vseg] seek producer started id={id} startSec={start_sec:.3} actual={actual:.3} ephemeral={ephemeral}");
     Ok(actual)
 }
@@ -602,19 +622,28 @@ const DIRECT_PLAN_TIMEOUT: Duration = Duration::from_secs(6);
 /// From plan to the first complete fragment.
 const DIRECT_FIRST_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// Why a fragment-level seek did not start.
+enum DirectError {
+    /// A newer seek, a stop or shutdown cancelled it: starting an FFmpeg producer for it would undo that.
+    Superseded,
+    /// It cannot be done this way: fall back to the FFmpeg producer.
+    Failed(String),
+}
+
 /// `startVsegSessionDirect`: starts a fragment-level seek session and returns once its first fragment is indexed, so the caller
 /// can still fall back to the FFmpeg producer if anything fails before that.
-fn start_session_direct(e: &Arc<Engine>, id: &str, asset_id: &str, start_sec: f64) -> Result<DirectInfo, String> {
-    let pm = e.pm.clone().ok_or("no playback manager")?;
-    let dc = e.disk_cache.clone().ok_or("no disk cache")?;
+fn start_session_direct(e: &Arc<Engine>, id: &str, asset_id: &str, start_sec: f64) -> Result<DirectInfo, DirectError> {
+    use DirectError::{Failed, Superseded};
+    let pm = e.pm.clone().ok_or_else(|| Failed("no playback manager".into()))?;
+    let dc = e.disk_cache.clone().ok_or_else(|| Failed("no disk cache".into()))?;
     let (plan_ctx, _plan_cancel) = with_seek_priority(&e.shutdown_ctx).with_timeout(DIRECT_PLAN_TIMEOUT);
     let (src, info) = pm
         .prepare_direct_seek(&plan_ctx, id, StreamKind::Video, start_sec)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| Failed(err.to_string()))?;
     let spw = match dc.begin_streaming_put(asset_id, &format!("mv-vseg-direct-{}", unix_nanos())) {
         Ok(Some(s)) => s,
-        Ok(None) => return Err("direct streaming put: <nil>".into()),
-        Err(err) => return Err(format!("direct streaming put: {err}")),
+        Ok(None) => return Err(Failed("direct streaming put: <nil>".into())),
+        Err(err) => return Err(Failed(format!("direct streaming put: {err}"))),
     };
     let (ctx, cancel) = with_seek_priority(&e.shutdown_ctx).with_cancel();
     let vs = Arc::new(VsegSession {
@@ -631,22 +660,28 @@ fn start_session_direct(e: &Arc<Engine>, id: &str, asset_id: &str, start_sec: f6
         let (e2, id2, vs2, ctx2) = (e.clone(), id.to_owned(), vs.clone(), ctx.clone());
         std::thread::spawn(move || run_direct_producer(&e2, &ctx2, &id2, src, &vs2));
     }
+    if stop_if_released(e, id) {
+        return Err(Superseded);
+    }
     let deadline = Instant::now() + DIRECT_FIRST_TIMEOUT;
     loop {
         if vs.idx.frag_off_by_index(0).is_some() && vs.idx.init_size().is_some_and(|n| n > 0) {
             return Ok(info);
         }
         let (done, perr) = vs.state();
+        // Before `done`: a cancelled producer finishes too, and must not look like one that failed.
+        if ctx.err().is_some() {
+            return Err(Superseded);
+        }
         if done {
             vs.cancel();
-            return Err(perr.unwrap_or_else(|| "direct stream ended before its first fragment".into()));
+            return Err(Failed(
+                perr.unwrap_or_else(|| "direct stream ended before its first fragment".into()),
+            ));
         }
         if Instant::now() >= deadline {
             vs.cancel();
-            return Err("timed out waiting for the first direct fragment".into());
-        }
-        if let Some(err) = ctx.err() {
-            return Err(err.to_string());
+            return Err(Failed("timed out waiting for the first direct fragment".into()));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -1035,7 +1070,8 @@ fn manifest(e: &Arc<Engine>, r: &Request) -> Response {
 /// check alone would return the last available fragment when `t_sec` is far beyond it, sending the frontend to the wrong
 /// position.
 fn produced_past(vs: &VsegSession, t_sec: f64) -> bool {
-    vs.state().0
+    // A producer that failed stopped wherever it broke: that says nothing about `t_sec`.
+    matches!(vs.state(), (true, None))
         || vs
             .idx
             .all_frag_timings()
@@ -1120,7 +1156,8 @@ fn seek(e: &Arc<Engine>, r: &Request) -> Response {
                     }),
                 );
             }
-            Err(err) => {
+            Err(DirectError::Superseded) => return Response::error(409, "seek superseded"),
+            Err(DirectError::Failed(err)) => {
                 eprintln!("[vseg/seek] direct seek unavailable id={id} t={t_sec:.3}: {err} — falling back to FFmpeg");
             }
         }
@@ -1265,7 +1302,9 @@ mod tests {
 
     // ── the handlers against producers seeded with output that is already on disk ──
 
-    use crate::testutil::{DirectFixture, FakeVideoProvider, FakeVideoSource, Rig, body_of, direct_fixture, rig, song};
+    use crate::testutil::{
+        DirectFixture, FakeVideoProvider, FakeVideoSource, Rig, body_of, direct_fixture, rig, song, wait_for,
+    };
     use std::sync::atomic::AtomicI32;
 
     fn video_rig(fx: &DirectFixture, direct_ok: bool) -> (Rig, String) {
@@ -1721,5 +1760,41 @@ mod tests {
         assert!(state_for(&r.e, &id).is_some(), "no vseg state after a seek");
         r.e.pm.as_ref().expect("pm").release(&id); // what the reaper does for an expired session
         assert!(state_for(&r.e, &id).is_none(), "vseg state survived the session");
+    }
+
+    #[test]
+    fn a_producer_set_up_for_a_released_session_is_stopped() {
+        let fx = direct_fixture(2);
+        let (r, _) = video_rig(&fx, false);
+        assert!(ensure_session(&r.e, "released", "mv-test").is_err());
+        assert!(state_for(&r.e, "released").is_none(), "a producer outlived its session");
+    }
+
+    #[test]
+    fn a_failed_producer_does_not_answer_a_seek_past_its_end() {
+        let fx = direct_fixture(4);
+        let (r, id) = video_rig(&fx, true);
+        let (vs, _) = seed(&r, &id, "mv-test", &fx, true, Some("broke"));
+        assert!(!produced_past(&vs, 100.0));
+        assert!(produced_past(&vs, 0.5), "what it did index is still usable");
+    }
+
+    #[test]
+    fn a_superseded_direct_seek_does_not_fall_back_to_ffmpeg() {
+        let fx = direct_fixture(3);
+        let (r, id) = video_rig(&fx, true);
+        let e = r.e.clone();
+        let id2 = id.clone();
+        let h = std::thread::spawn(move || {
+            r.call("GET", &format!("/api/v1/playback/{id2}/vseg/seek?t=1000"), "")
+                .status
+        });
+        wait_for("the stalled seek", || state_for(&e, &id).is_some());
+        stop_session(&e, &id);
+        assert_eq!(h.join().expect("thread"), 409);
+        assert!(
+            state_for(&e, &id).is_none(),
+            "the fallback brought the stopped state back"
+        );
     }
 }

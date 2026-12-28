@@ -123,6 +123,7 @@ impl App {
         self.gapless.inflight = true;
         let gen_id = self.play_gen;
         let item_id = item.id.clone();
+        let turn = crate::engine::play_turn();
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
@@ -134,7 +135,7 @@ impl App {
                     let adaptive = fade > 0 && mode == "adaptive" && analysis.is_none();
                     // Without an analysis, Adaptive asks the engine to read the ending; 6 s when it cannot.
                     let fade = analysis.unwrap_or(if adaptive { 6000 } else { fade });
-                    crate::engine::preload(&song, &load::storefront(), &dev, &user, fade, adaptive).map_err(|e| e.to_string())
+                    crate::engine::preload(&song, &load::storefront(), &dev, &user, fade, adaptive, turn).map_err(|e| e.to_string())
                 })
                 .await;
             let _ = this.update(cx, |app, _| {
@@ -167,6 +168,9 @@ impl App {
         let Some(at) = at else { return };
         self.queue_pos = at;
         let item = self.queue[at].clone();
+        if crate::prefs::get_bool("history", false) {
+            history::record(&item);
+        }
         // A new song: the poll loop of the old one goes on, but the lead-in state starts over.
         self.gapless = Gapless {
             gen_id: self.play_gen,
@@ -194,6 +198,7 @@ impl App {
             error: None,
         });
         cx.notify();
+        self.fetch_cover(&item, cx);
         if let Some(song) = song_id(&item) {
             let gen_id = self.play_gen;
             cx.spawn(async move |this, cx| {

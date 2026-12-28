@@ -437,7 +437,9 @@ impl App {
                 return;
             }
             let Some(email) = crate::prefs::get_str("apple_id") else { return };
-            let Some(password) = keyring::lookup(&email) else { return };
+            // A locked keyring asks for its password first: waited for off the UI thread.
+            let account = email.clone();
+            let Some(password) = cx.background_executor().spawn(async move { keyring::lookup(&account) }).await else { return };
             let Some(before) = cx.background_executor().spawn(async { engine::drm_status() }).await else { return };
             if has_session(&before) {
                 return;

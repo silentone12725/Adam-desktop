@@ -57,6 +57,7 @@ impl App {
         self.queue_pos = pos;
         self.station = station;
         self.shuffle_trail.clear();
+        self.up_next.clear();
     }
 
     /// Puts the current list back in its place among the others.
@@ -94,6 +95,7 @@ impl App {
         self.queue = list.songs;
         self.station = list.station;
         self.shuffle_trail.clear();
+        self.up_next.clear();
         true
     }
 }

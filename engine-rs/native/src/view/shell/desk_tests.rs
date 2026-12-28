@@ -145,6 +145,23 @@ fn the_mini_player_mirrors_the_song_and_its_buttons_bring_the_window_back(cx: &m
 }
 
 #[gpui::test]
+fn a_favourite_the_page_loaded_shows_on_the_mini_player(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let (app, cx) = open(cx);
+    app.update(cx, |a, _| {
+        a.state = crate::view::State::Ready(std::sync::Arc::new(crate::load::Loaded {
+            page: std::sync::Arc::new(crate::view::render_tests::page_of("Home", None)),
+            art: Default::default(),
+            loved: ["songs1".to_owned()].into_iter().collect(),
+        }));
+        a.now = Some(playing());
+        assert_eq!(a.mini_state().loved, Some(true));
+        a.loved.insert("songs1".into(), false);
+        assert_eq!(a.mini_state().loved, Some(false), "what was chosen here wins");
+    });
+}
+
+#[gpui::test]
 fn links_open_pages_start_them_or_say_why_not(cx: &mut TestAppContext) {
     let _l = crate::prefs::test_lock();
     let _net = crate::load::nettest::start(true, |_, p| {

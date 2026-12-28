@@ -608,7 +608,7 @@ impl Reader {
                 be32(tfdt, 4).map(u64::from)
             };
             let Some(mut time) = start else { continue };
-            let ms = |units: i64| units.max(0) as u64 * 1000 / track.timescale;
+            let ms = |units: i64| (units.max(0) as u64).saturating_mul(1000) / track.timescale;
             for (_, trun) in boxes(traf).filter(|(n, _)| n == b"trun") {
                 let flags = be32(trun, 0).unwrap_or(0) & 0x00ff_ffff;
                 let count = be32(trun, 4).unwrap_or(0) as usize;
@@ -622,7 +622,8 @@ impl Reader {
                 if flags & 0x04 != 0 {
                     at += 4;
                 }
-                for _ in 0..count {
+                // A sample holds at least a byte, so a fragment has no more than this: the count alone is not trusted.
+                for _ in 0..count.min(body.len()) {
                     let field = |present: u32, at: &mut usize| {
                         (flags & present != 0).then(|| {
                             let v = be32(trun, *at);

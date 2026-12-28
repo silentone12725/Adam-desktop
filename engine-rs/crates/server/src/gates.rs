@@ -34,6 +34,11 @@ impl LoadOrder {
         self.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    /// The newest request there is, for one that adds to the player without overtaking anything: a queued track.
+    pub fn current(&self) -> u64 {
+        self.seq.load(Ordering::SeqCst)
+    }
+
     /// `withPlayer`: runs `f` with the load-order lock held, which is outermost: session-manager and owner-gate calls
     /// release their own locks before they enter the player.
     pub fn with_player<R>(&self, f: impl FnOnce() -> R) -> R {

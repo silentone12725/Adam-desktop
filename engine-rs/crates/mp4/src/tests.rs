@@ -359,3 +359,12 @@ fn a_senc_that_only_claims_samples_is_written_without_counting_them() {
     assert_eq!(senc.encode_to_vec().unwrap(), b);
     assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
 }
+
+#[test]
+fn a_senc_too_short_for_its_large_header_is_an_error() {
+    let mut b = vec![0, 0, 0, 1];
+    b.extend(*b"senc");
+    b.extend(20u64.to_be_bytes());
+    b.extend([0u8; 4]);
+    assert!(crate::decode_box(0, &mut b.as_slice()).is_err());
+}

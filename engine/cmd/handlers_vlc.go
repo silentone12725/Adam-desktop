@@ -99,7 +99,7 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	loadSeq := s.vlcLoads.begin()
-	qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
+	qualifier := sessionCacheQualifier(sess)
 	// The player is about to wait on this session's bytes: let its download go first.
 	// Nothing to protect when the file is cached or the download is already well ahead.
 	hold := true

@@ -28,10 +28,18 @@ printf 'version=%s\ncommit=%s\n' "$VERSION" "$(git -C "$REPO" rev-parse --short 
 leak=$(find "$OUT" \( -name MUSIC_TOKEN -o -name STOREFRONT_ID -o -name mpl_db -o -name adi.pb \) -print -quit)
 [ -z "$leak" ] || { echo "a session file is in the package: $leak" >&2; exit 1; }
 
+# The uninstaller removes exactly these files (and then the folders, if empty): the install folder is the user's choice and
+# may hold files of theirs.
+UNLIST="$REPO/dist/native/uninstall-files.nsh"
+{
+    (cd "$OUT" && find . -type f | LC_ALL=C sort | sed -e 's|^\./||' -e 's|\$|$$|g' -e 's|/|\\|g' -e 's|.*|Delete "$INSTDIR\\&"|')
+    (cd "$OUT" && find . -mindepth 1 -type d | LC_ALL=C sort -r | sed -e 's|^\./||' -e 's|\$|$$|g' -e 's|/|\\|g' -e 's|.*|RMDir "$INSTDIR\\&"|')
+} >"$UNLIST"
+
 if command -v makensis >/dev/null; then
-    makensis -V2 -DVERSION="$VERSION" -DSTAGE="$OUT" -DOUT="$REPO/dist/native/adam-setup-$VERSION.exe" -DREPO="$REPO" \
+    makensis -V2 -DVERSION="$VERSION" -DSTAGE="$OUT" -DOUT="$REPO/dist/native/adam-setup-$VERSION.exe" -DREPO="$REPO" -DUNLIST="$UNLIST" \
         "$REPO/scripts/native-installer.nsi"
 else
     podman run --rm -v "$REPO:/src" adam-build:22.04 makensis -V2 -DVERSION="$VERSION" -DSTAGE=/src/dist/native/windows \
-        -DOUT="/src/dist/native/adam-setup-$VERSION.exe" -DREPO=/src /src/scripts/native-installer.nsi
+        -DOUT="/src/dist/native/adam-setup-$VERSION.exe" -DREPO=/src -DUNLIST=/src/dist/native/uninstall-files.nsh /src/scripts/native-installer.nsi
 fi

@@ -75,6 +75,7 @@ impl Runner for ProcessRunner {
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
                 Ok(None) => {
                     let _ = child.kill();
+                    let _ = child.wait(); // or it stays a zombie
                     return Err(format!("{program} did not answer"));
                 }
                 Err(e) => return Err(format!("{program}: {e}")),
@@ -108,12 +109,11 @@ pub fn find_card(dump: &str, card: u32) -> Option<CardState> {
             return None;
         }
         let id = u32::try_from(o.get("id")?.as_u64()?).ok()?;
-        let current = o
-            .pointer("/info/params/Profile/0/index")
-            .and_then(Value::as_i64)
-            .or_else(|| o.pointer("/params/Profile/0/index").and_then(Value::as_i64))?;
-        let off = o
-            .pointer("/params/EnumProfile")?
+        // `pw-dump` puts the parameters under `info`.
+        let params = o.pointer("/info/params")?;
+        let current = params.pointer("/Profile/0/index").and_then(Value::as_i64)?;
+        let off = params
+            .get("EnumProfile")?
             .as_array()?
             .iter()
             .find(|p| p.get("name").and_then(Value::as_str) == Some("off"))?
@@ -252,13 +252,13 @@ mod tests {
     const DUMP: &str = r#"[
       {"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": {"alsa.card": 2}}},
       {"id": 51, "type": "PipeWire:Interface:Device",
-       "info": {"props": {"alsa.card": 2, "device.name": "alsa_card.usb-DAC"}},
-       "params": {"Profile": [{"index": 1, "name": "pro-audio"}],
-                  "EnumProfile": [{"index": 0, "name": "off"}, {"index": 1, "name": "pro-audio"}]}},
+       "info": {"props": {"alsa.card": 2, "device.name": "alsa_card.usb-DAC"},
+                "params": {"Profile": [{"index": 1, "name": "pro-audio"}],
+                           "EnumProfile": [{"index": 0, "name": "off"}, {"index": 1, "name": "pro-audio"}]}}},
       {"id": 52, "type": "PipeWire:Interface:Device",
-       "info": {"props": {"alsa.card": "0"}},
-       "params": {"Profile": [{"index": 0, "name": "off"}],
-                  "EnumProfile": [{"index": 0, "name": "off"}, {"index": 3, "name": "analog"}]}}
+       "info": {"props": {"alsa.card": "0"},
+                "params": {"Profile": [{"index": 0, "name": "off"}],
+                           "EnumProfile": [{"index": 0, "name": "off"}, {"index": 3, "name": "analog"}]}}}
     ]"#;
 
     #[derive(Clone, Default)]

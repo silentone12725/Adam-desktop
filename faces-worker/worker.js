@@ -1,13 +1,18 @@
 // Shared face coordinates of artists' header pictures, so that each picture is looked at by the face detector on a
 // machine and not on every one: the first to look sends what it found, and everyone after is given that.
 // The operator's override of a picture is served ahead of it, and no request can change one.
-// No address, header or user id is stored.
+// A picture is given out only once two different networks sent agreeing coordinates, so one sender cannot decide it alone.
+// No address, header or user id is stored: while a picture waits for its second sender, only a keyed hash of the first
+// one's network is kept (PEPPER secret), and it goes when the picture is confirmed.
 // Room for MAX_FACES boxes of the app's long decimals and a 1024-character address.
 const MAX_BODY = 8192;
 const MAX_FACES = 64;
-// Anyone can make up picture addresses, so the table has an end: at most this many pictures (about 300 MB at the very
-// worst, inside D1's free 500 MB). Once full, lookups and overrides go on and new pictures are not stored.
+// Anyone can make up picture addresses, so both tables have an end; once full, the oldest row goes. Together at most about
+// 360 MB at the very worst, inside D1's free 500 MB.
 const MAX_ENTRIES = 50000;
+const MAX_PENDING = 10000;
+// How far two machines' boxes may differ and still agree, as a share of the picture's side.
+const AGREE = 0.05;
 const KEY_RE = /^\/v1\/faces\/([0-9a-f]{64})$/;
 
 const json = (body, status = 200, extra = {}) =>
@@ -37,6 +42,50 @@ export function clean(p) {
     && inRange(f[0], -width / 2, width) && inRange(f[1], -height / 2, height)
     && inRange(f[2], 1, width * 1.5) && inRange(f[3], 1, height * 1.5));
   return ok ? { width, height, faces } : null;
+}
+
+// The same picture size and the same faces, give or take, in any order.
+export function agree(a, b) {
+  if (a.width !== b.width || a.height !== b.height || a.faces.length !== b.faces.length) return false;
+  const slack = [a.width, a.height, a.width, a.height].map((side) => side * AGREE);
+  const left = [...b.faces];
+  return a.faces.every((f) => {
+    const i = left.findIndex((g) => f.every((v, k) => Math.abs(v - g[k]) <= slack[k]));
+    if (i < 0) return false;
+    left.splice(i, 1);
+    return true;
+  });
+}
+
+// What counts as one network for agreeing: an IPv4 /24, an IPv6 /48.
+function network(address) {
+  if (address.includes('.')) return address.split('.').slice(0, 3).join('.');
+  return limiterKey(address).split(':').slice(0, 3).map((g) => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':');
+}
+
+async function keyed(secret, text) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
+}
+
+// Drops the oldest rows so that one more fits. Rows are added at the top, so the rowid span bounds the count without a scan.
+const trim = (env, table, max) => env.DB.prepare(
+  `DELETE FROM ${table} WHERE rowid <= (SELECT COALESCE(MAX(rowid), 0) FROM ${table}) - ?1`).bind(max - 1).run();
+
+async function submit(env, key, mine, net) {
+  if (await env.DB.prepare('SELECT 1 AS n FROM entries WHERE key = ?1').bind(key).first()) return;
+  const { results } = await env.DB.prepare('SELECT payload FROM pending WHERE key = ?1 AND net <> ?2 ORDER BY rowid DESC LIMIT 16')
+    .bind(key, net).all();
+  const seconded = results.find((r) => agree(mine, JSON.parse(r.payload)));
+  if (seconded) {
+    await trim(env, 'entries', Number(env.MAX_ENTRIES) || MAX_ENTRIES);
+    await env.DB.prepare('INSERT OR IGNORE INTO entries (key, payload) VALUES (?1, ?2)').bind(key, seconded.payload).run();
+    await env.DB.prepare('DELETE FROM pending WHERE key = ?1').bind(key).run();
+    return;
+  }
+  await trim(env, 'pending', Number(env.MAX_PENDING) || MAX_PENDING);
+  await env.DB.prepare('INSERT OR REPLACE INTO pending (key, net, payload) VALUES (?1, ?2, ?3)').bind(key, net, JSON.stringify(mine)).run();
 }
 
 async function readJson(request) {
@@ -72,7 +121,8 @@ async function handle(request, env) {
   if (request.headers.has('origin') || request.headers.has('sec-fetch-site')) return json({ error: 'browser requests are not accepted' }, 403);
   if (request.headers.get('x-adam-telemetry') !== '1') return json({ error: 'bad request' }, 400);
 
-  const ip = limiterKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  const address = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  const ip = limiterKey(address);
   if (env.RL) {
     const { success } = await env.RL.limit({ key: ip });
     if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
@@ -87,14 +137,17 @@ async function handle(request, env) {
 
   if (request.method === 'POST' && url.pathname === '/v1/faces') {
     if (env.PAUSED === '1') return json({ error: 'paused' }, 503, { 'retry-after': '3600' });
+    // Uploads have their own, tighter limit.
+    if (env.RL_POST) {
+      const { success } = await env.RL_POST.limit({ key: ip });
+      if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
+    }
+    if (!env.PEPPER) return json({ error: 'not configured' }, 503, { 'retry-after': '3600' });
     const raw = await readJson(request);
     const mine = applePicture(raw?.url) ? clean(raw) : null;
     if (!mine) return json({ error: 'bad submission' }, 400);
     const key = await sha256(raw.url);
-    // The first submission stands; a wrong one is corrected by an override.
-    // Rows are only ever added here, so the highest rowid is the count, read without scanning the table.
-    await env.DB.prepare('INSERT OR IGNORE INTO entries (key, payload) SELECT ?1, ?2 WHERE (SELECT COALESCE(MAX(rowid), 0) FROM entries) < ?3')
-      .bind(key, JSON.stringify(mine), Number(env.MAX_ENTRIES) || MAX_ENTRIES).run();
+    await submit(env, key, mine, await keyed(env.PEPPER, `${key}:${network(address)}`));
     return json({ ok: true });
   }
 

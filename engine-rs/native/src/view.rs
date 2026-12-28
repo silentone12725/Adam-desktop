@@ -311,6 +311,8 @@ pub struct App {
     shuffle: bool,
     /// The queue positions played since shuffle began, so Previous can go back through them.
     shuffle_trail: Vec<usize>,
+    /// Queue indices asked for with Play Next, in order: under shuffle they come before anything it draws.
+    up_next: Vec<usize>,
     /// 0 off, 1 all, 2 one.
     repeat: u8,
     muted: bool,
@@ -548,6 +550,27 @@ const OPENED: &str = "playlist_opens";
 /// How many of them are read ahead.
 const SYNCED: usize = 8;
 
+// Tests share one set of saved choices and run side by side: only a test about keeping the level may touch it.
+#[cfg(test)]
+thread_local!(static KEEP_VOLUME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+fn keeps_volume() -> bool {
+    #[cfg(test)]
+    return KEEP_VOLUME.get();
+    #[cfg(not(test))]
+    true
+}
+
+/// The level the last session left, and tells the player's side of it before anything plays.
+fn saved_volume() -> i64 {
+    if !keeps_volume() {
+        return 100;
+    }
+    let level = crate::prefs::get_i64("volume", 100).clamp(0, 100);
+    crate::engine::remember_volume(if crate::prefs::get_bool("muted", false) { 0 } else { level });
+    level
+}
+
 fn count_opened(id: &str, name: &str) {
     let mut all = crate::prefs::get(OPENED).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let n = all.get(id).and_then(|e| e["n"].as_u64()).unwrap_or(0) + 1;
@@ -685,9 +708,10 @@ impl App {
             delete_armed: None,
             shuffle: false,
             shuffle_trail: Vec::new(),
+            up_next: Vec::new(),
             repeat: 0,
-            muted: false,
-            volume: 100,
+            muted: keeps_volume() && crate::prefs::get_bool("muted", false),
+            volume: saved_volume(),
             mv: None,
             mv_serial: 0,
             vol_open: false,
@@ -1614,7 +1638,9 @@ impl App {
         }
         // Shuffle: Previous walks back through what was played; Next draws one not played yet.
         let next = if delta > 0 && self.shuffle {
-            queue_rules::shuffle_next(n, self.queue_pos, &mut self.shuffle_trail, self.repeat == 1, rand)
+            self.take_up_next().or_else(|| {
+                queue_rules::shuffle_next(n, self.queue_pos, &mut self.shuffle_trail, self.repeat == 1, rand)
+            })
         } else {
             let back = if delta < 0 && self.shuffle { self.shuffle_trail.pop() } else { None };
             back.filter(|b| *b < n)
@@ -1736,8 +1762,10 @@ impl App {
             #[cfg(target_os = "linux")]
             Cmd::PlayPause => self.toggle_play(cx),
             Cmd::Stop => {
+                self.close_mv(cx);
                 self.play_gen += 1;
                 self.now = None;
+                self.social_end();
                 self.lyrics.clear();
                 cx.background_executor().spawn(async { crate::engine::stop() }).detach();
                 cx.notify();
@@ -1771,10 +1799,7 @@ impl App {
             Cmd::SetVolume(v) => {
                 self.volume = (v.clamp(0., 1.) * 100.).round() as i64;
                 self.muted = self.volume == 0;
-                let vol = self.volume;
-                cx.background_executor()
-                    .spawn(async move { crate::engine::set_volume(vol) })
-                    .detach();
+                self.send_volume(cx);
                 cx.notify();
             }
             Cmd::SetShuffle(on) => {
@@ -1830,12 +1855,9 @@ impl App {
                 }
                 let at = if next { (app.queue_pos + 1).min(app.queue.len()) } else { app.queue.len() };
                 let n = songs.len();
-                for (k, s) in songs.into_iter().enumerate() {
-                    app.queue.insert(at + k, s);
-                }
-                // The places already played moved along with the songs in them.
-                for played in app.shuffle_trail.iter_mut().filter(|p| **p >= at) {
-                    *played += n;
+                app.insert_songs(at, songs);
+                if next {
+                    app.up_next.splice(0..0, at..at + n);
                 }
                 let what = if n == 1 {
                     "Song".to_owned()
@@ -1879,6 +1901,20 @@ impl App {
         }
     }
 
+    /// Nothing is playing for the outside services any more: ends the report of the last song.
+    fn social_end(&mut self) {
+        let Some(prev) = self.social.take() else { return };
+        activity::ended(
+            &activity::Play { id: prev.id, duration_ms: prev.len_ms },
+            0,
+            prev.pos_ms,
+            activity::EndReason::Paused,
+        );
+        if crate::prefs::get_bool("discord", true) {
+            social::discord_clear();
+        }
+    }
+
     /// Called as the clock is read: reports a new song, a pause or resume, and the scrobble once enough was played.
     fn social_tick(&mut self) {
         let Some(n) = self
@@ -1886,17 +1922,7 @@ impl App {
             .clone()
             .filter(|n| !n.loading && n.error.is_none() && n.len_ms > 0)
         else {
-            if let Some(prev) = self.social.take() {
-                activity::ended(
-                    &activity::Play { id: prev.id.clone(), duration_ms: prev.len_ms },
-                    0,
-                    prev.pos_ms,
-                    activity::EndReason::Paused,
-                );
-                if crate::prefs::get_bool("discord", true) {
-                    social::discord_clear();
-                }
-            }
+            self.social_end();
             return;
         };
         let now_unix = std::time::SystemTime::now()
@@ -2025,6 +2051,21 @@ impl App {
     }
 
     /// Sets the volume from a pointer y over the vertical slider; any change unmutes.
+    /// Sends the level to the player and keeps it, with the mute, for the next session.
+    pub(super) fn send_volume(&mut self, cx: &mut Context<Self>) {
+        // Written only when it changes: a drag calls this for every step of the pointer.
+        if keeps_volume() && crate::prefs::get_i64("volume", 100) != self.volume {
+            crate::prefs::set("volume", serde_json::json!(self.volume));
+        }
+        if keeps_volume() && crate::prefs::get_bool("muted", false) != self.muted {
+            crate::prefs::set("muted", serde_json::json!(self.muted));
+        }
+        let v = if self.muted { 0 } else { self.volume };
+        cx.background_executor()
+            .spawn(async move { crate::engine::set_volume(v) })
+            .detach();
+    }
+
     pub(super) fn set_volume_at(&mut self, y: f32, cx: &mut Context<Self>) {
         let b = self.vol_bar;
         let h = f32::from(b.size.height);
@@ -2033,11 +2074,8 @@ impl App {
         }
         self.volume = ((1. - ((y - f32::from(b.origin.y)) / h).clamp(0., 1.)) * 100.).round() as i64;
         self.muted = self.volume == 0;
-        let v = self.volume;
+        self.send_volume(cx);
         cx.notify();
-        cx.background_executor()
-            .spawn(async move { crate::engine::set_volume(v) })
-            .detach();
     }
 
     pub(super) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
@@ -2046,14 +2084,41 @@ impl App {
         if !self.muted && self.volume == 0 {
             self.volume = 50;
         }
-        let v = if self.muted { 0 } else { self.volume };
+        self.send_volume(cx);
         cx.notify();
-        cx.background_executor()
-            .spawn(async move { crate::engine::set_volume(v) })
-            .detach();
+    }
+
+    /// A row's thumbnail is too small for the player: the playing song's cover is fetched at the player's size.
+    fn fetch_cover(&mut self, item: &Item, cx: &mut Context<Self>) {
+        let Some(a) = item.artwork.clone() else { return };
+        let (gen_id, id) = (self.play_gen, item.id.clone());
+        cx.spawn(async move |this, cx| {
+            let file = cx.background_executor().spawn(async move { load::art_file(&a.url) }).await;
+            let _ = this.update(cx, |app, cx| {
+                // A gapless follow-on keeps the play generation: the song is told by its id as well.
+                if app.play_gen == gen_id
+                    && let (Some(file), Some(n)) = (file, app.now.as_mut().filter(|n| n.id == id))
+                {
+                    n.art = Some(file);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
+        // The same song again after it played to its end (repeat one) is a new play: reported and scrobbled anew.
+        if let Some(prev) =
+            self.social.take_if(|s| s.id == item.id && s.len_ms > 0 && s.pos_ms + 3000 >= s.len_ms)
+        {
+            activity::ended(
+                &activity::Play { id: prev.id, duration_ms: prev.len_ms },
+                0,
+                prev.pos_ms,
+                activity::EndReason::NaturalEnd,
+            );
+        }
         if crate::prefs::get_bool("history", false) {
             history::record(item);
         }
@@ -2088,21 +2153,7 @@ impl App {
         });
         cx.notify();
         self.describe_local(item, cx);
-        // A row's thumbnail is too small for the player: its cover is fetched at the player's size.
-        if let Some(a) = item.artwork.clone() {
-            cx.spawn(async move |this, cx| {
-                let file = cx.background_executor().spawn(async move { load::art_file(&a.url) }).await;
-                let _ = this.update(cx, |app, cx| {
-                    if app.play_gen == gen_id
-                        && let (Some(file), Some(n)) = (file, app.now.as_mut())
-                    {
-                        n.art = Some(file);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
+        self.fetch_cover(item, cx);
         let item = item.clone();
         let target = opens(&item);
         cx.spawn(async move |this, cx| {
@@ -2183,7 +2234,12 @@ impl App {
                     }
                     app.save_resume(cx);
                     cx.notify();
-                    matches!(started, Some(Ok(())))
+                    let ok = matches!(started, Some(Ok(())));
+                    // No poll loop will follow a song that did not start: the one before is over all the same.
+                    if !ok {
+                        app.social_end();
+                    }
+                    ok
                 })
                 .unwrap_or(false);
             if !ok {
@@ -2499,6 +2555,7 @@ impl App {
                 if app.now.take().is_some() {
                     app.play_gen += 1;
                     app.close_mv(cx);
+                    app.social_end();
                     cx.background_executor().spawn(async { crate::engine::stop() }).detach();
                 }
                 app.pages.clear();

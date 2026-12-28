@@ -144,7 +144,7 @@ export function configSummary(prefs = {}, platform = 'linux', blurInputs = undef
     const level = (n, lo, hi) => (typeof n !== 'number' || !Number.isFinite(n) ? undefined : n <= lo ? 'low' : n <= hi ? 'mid' : 'high');
     const blur = typeof p.bgBlur === 'number' && Number.isFinite(p.bgBlur) ? (p.bgBlur <= 0 ? 'off' : level(p.bgBlur, 10, 25)) : undefined;
     const op = typeof p.glassOpacity === 'number' ? (p.glassOpacity > 1 ? p.glassOpacity / 100 : p.glassOpacity) : undefined;
-    const zoom = typeof p.zoomFactor === 'number' ? (p.zoomFactor < 100 ? 'smaller' : p.zoomFactor > 100 ? 'larger' : 'default') : undefined;
+    const zoom = typeof p.zoomFactor === 'number' ? (p.zoomFactor < 1 ? 'smaller' : p.zoomFactor > 1 ? 'larger' : 'default') : undefined;
     const out = {
         blur, glassOpacity: level(op, 0.33, 0.66), zoom,
         crossfadeLength: level(p['crossfade-sec'], 4, 8), cacheSize: level(p.persistLimitMB, 1024, 8192), cacheTtl: level(p.persistTTLDays, 7, 30),

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -168,6 +169,12 @@ func TestOpenVLCSourceGivesUpWhenTheCallerGoes(t *testing.T) {
 
 // ── export: what is rejected before any work is queued ───────────────────────
 
+// quoted is s as a JSON string: a Windows path has backslashes, which JSON reads as escapes.
+func quoted(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
 func newExportServer(t *testing.T) (*APIServer, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -197,7 +204,7 @@ func TestExportCreateRejectsBadRequests(t *testing.T) {
 	for name, body := range map[string]string{
 		"not json":              `nope`,
 		"no asset id":           `{"token":"t","mut":"m"}`,
-		"output dir off limits": `{"assetId":"1","token":"t","mut":"m","outputDir":"` + outside + `"}`,
+		"output dir off limits": `{"assetId":"1","token":"t","mut":"m","outputDir":` + quoted(outside) + `}`,
 		"ffmpeg is not ffmpeg":  `{"assetId":"1","token":"t","mut":"m","options":{"ffmpegPath":"/bin/ls"}}`,
 		"vlc is not vlc":        `{"assetId":"1","token":"t","mut":"m","options":{"vlcPath":"/bin/ls"}}`,
 		"body over 64 KB":       `{"assetId":"1","pad":"` + strings.Repeat("x", 70<<10) + `"}`,
@@ -214,7 +221,7 @@ func TestExportCreateAfterTheQueueClosedIsRejectedAndDowngradesUndecryptableQual
 	// Lossless and Atmos are asked for, but this build has no DRM: the request is downgraded, then refused because
 	// the queue is closed, which is the one outcome that needs no worker (and so no network).
 	rec := serveAPI(s, "POST", "/api/v1/export",
-		`{"assetId":"1","token":"t","mut":"m","outputDir":"`+root+`","capabilities":{"lossless":true,"atmos":true}}`)
+		`{"assetId":"1","token":"t","mut":"m","outputDir":`+quoted(root)+`,"capabilities":{"lossless":true,"atmos":true}}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "closed") {
 		t.Fatalf("%d %s, want 400 export queue is closed", rec.Code, rec.Body)
 	}
@@ -360,7 +367,7 @@ func TestPrivateTempDirIsPrivate(t *testing.T) {
 	if err != nil || !st.IsDir() {
 		t.Fatalf("not a directory: %v", err)
 	}
-	if st.Mode().Perm()&0o077 != 0 {
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 { // Windows reports 0777 for every directory
 		t.Fatalf("mode %v lets other users in; it holds the Apple session", st.Mode().Perm())
 	}
 }
@@ -512,7 +519,7 @@ func TestMVPrefsRoundTripThroughTheirFile(t *testing.T) {
 	if _, err := os.Stat(path + ".tmp"); err == nil {
 		t.Fatal("the temp file from the atomic write was left behind")
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows has no such bits
 		t.Fatalf("prefs mode %v, want 0600", st.Mode().Perm())
 	}
 }

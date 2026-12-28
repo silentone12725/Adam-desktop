@@ -372,6 +372,36 @@ pub(super) fn playing_now(n: usize) -> super::Now {
 }
 
 #[gpui::test]
+fn an_albums_shuffle_button_plays_it_shuffled(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    for (button, shuffled) in [("album-play", false), ("album-shuffle", true)] {
+        app.update_in(cx, |a, _, cx| {
+            let songs: Vec<Item> = (0..5).map(|n| item("songs", n)).collect();
+            let mut page = page_of("Album", None);
+            page.sections = vec![
+                section("head", SectionKind::Hero, "Album", vec![item("albums", 0)]),
+                section("tracks", SectionKind::List, "Tracks", songs),
+            ];
+            a.shuffle = false;
+            ready(a, Source::Album("albums0".into()), page, cx);
+        });
+        cx.run_until_parked();
+        let at = cx.debug_bounds(button).expect("the button").center();
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            assert_eq!(a.shuffle, shuffled, "{button}");
+            if shuffled {
+                assert_eq!(a.queue.len(), 5, "the album's songs are the queue");
+            }
+        });
+    }
+}
+
+#[gpui::test]
 fn play_next_and_play_last_put_songs_in_the_right_place(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     app.update_in(cx, |a, _, cx| {
@@ -1119,4 +1149,23 @@ fn the_local_files_search_box_stays_clear_of_the_top_right_buttons(cx: &mut Test
         assert!(f32::from(search.right()) <= width - 86. - 6., "at {width}: {search:?}");
         assert!(f32::from(search.size.width) >= 80., "at {width}: {search:?}");
     }
+}
+
+#[gpui::test]
+fn the_volume_and_mute_are_there_in_the_next_session(cx: &mut TestAppContext) {
+    let _prefs = crate::prefs::test_lock();
+    super::KEEP_VOLUME.set(true);
+    let (app, cx) = open(cx);
+    app.update(cx, |app, cx| {
+        app.volume = 35;
+        app.toggle_mute(cx);
+    });
+    assert_eq!(crate::prefs::get_i64("volume", 100), 35);
+    assert!(crate::prefs::get_bool("muted", false));
+    let (again, cx) = open(cx);
+    again.read_with(cx, |app, _| assert_eq!((app.volume, app.muted), (35, true)));
+    again.update(cx, |app, cx| app.toggle_mute(cx));
+    assert!(!crate::prefs::get_bool("muted", true));
+    crate::prefs::remove("volume");
+    crate::prefs::remove("muted");
 }

@@ -480,3 +480,22 @@ fn a_damaged_file_is_an_error_and_never_a_panic() {
         read(bad);
     }
 }
+
+#[test]
+fn descriptors_nested_without_end_are_given_up_on_not_recursed_into() {
+    // ES descriptors inside ES descriptors: each level is a tag, a four-byte length and three bytes of header.
+    const LEVELS: usize = 200_000;
+    let mut es = Vec::new();
+    for i in 0..LEVELS {
+        let n = 3 + (LEVELS - 1 - i) * 8;
+        es.extend([
+            3,
+            0x80 | (n >> 21) as u8,
+            0x80 | (n >> 14) as u8,
+            0x80 | (n >> 7) as u8,
+            (n & 0x7f) as u8,
+        ]);
+        es.extend([0, 1, 0]);
+    }
+    assert_eq!(descriptor_asc(&es), None);
+}

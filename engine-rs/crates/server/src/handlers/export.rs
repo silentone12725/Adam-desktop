@@ -84,6 +84,10 @@ fn create(e: &Engine, r: &Request) -> Response {
         );
         req.capabilities = c;
     }
+    // The export pipeline has no EC-3 output: an Atmos request would be saved as a stereo render under an Atmos name.
+    if req.capabilities.atmos {
+        return Response::error(400, "Dolby Atmos export is not supported");
+    }
     let Some(em) = &e.export else { return no_manager() };
     match em.enqueue(req) {
         Ok(job) => Response::json(202, &job),

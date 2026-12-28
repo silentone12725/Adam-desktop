@@ -90,7 +90,7 @@ function _hotkeyActionFor(key) {
 }
 
 function _hotkeyAdjustVolume(delta) {
-    const a = getMKAudio();
+    const a = shared._activeMvControls ?? getMKAudio(); // a music video plays through its own audio element
     if (!a) return;
     const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
     try { a.volume = v; } catch (_) {}

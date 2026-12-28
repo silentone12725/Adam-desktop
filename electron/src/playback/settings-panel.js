@@ -144,10 +144,14 @@ export function initSettingsPanel() {
                 }
                 if (res.message) shared._accountNote = { text: res.message, error: true };
                 else if (res.note) shared._accountNote = { text: res.note, error: false };
-                onRefresh();
+                refreshIfOpen();
             }
 
-            shared._onAccountSignedIn = onRefresh;
+            // A sign-out or sign-in can finish after Settings was closed, or be started outside it: never pop it open.
+            function refreshIfOpen() {
+                if (document.getElementById('adam-settings-dialog')?.open) onRefresh();
+            }
+            shared._onAccountSignedIn = refreshIfOpen;
             renderState();
             return wrap;
         }
@@ -207,7 +211,9 @@ export function initSettingsPanel() {
             // Single capture-phase listener closes all dropdowns and handles backdrop click.
             // Wired once here so dlDropdown/makeQualityDropdown don't each add their own.
             dlg.addEventListener('click', e => {
-                document.querySelectorAll('.adam-qdrop-menu').forEach(m => { m.style.display = 'none'; });
+                // A dropdown's own button toggles its menu; closing it here first would only reopen it.
+                const own = e.target.closest?.('.adam-qdrop-btn')?.parentNode;
+                document.querySelectorAll('.adam-qdrop-menu').forEach(m => { if (m.parentNode !== own) m.style.display = 'none'; });
                 if (e.target === dlg) closeSettings();
             }, true);
             return dlg;
@@ -364,8 +370,11 @@ export function initSettingsPanel() {
                        (st.session === 'valid' || d?.capabilities?.cbcs === true);
             };
             if (!isResolved(drm)) {
+                const gen = _settingsGen;
                 const poll = setInterval(async () => {
-                    if (!wrap.isConnected) { clearInterval(poll); return; }
+                    // Stops with this opening of the dialog; waits while another tab is shown.
+                    if (gen !== _settingsGen || !document.getElementById('adam-settings-dialog')?.open) { clearInterval(poll); return; }
+                    if (!wrap.isConnected) return;
                     const d = await fetchDRM().catch(() => null);
                     if (!d) return;
                     renderStatusRows(d).forEach((row, i) => applyStatusRow(valEls[i].el, row));
@@ -756,7 +765,7 @@ export function initSettingsPanel() {
                 ttlInp.type = 'number'; ttlInp.min = 1; ttlInp.max = 365; ttlInp.value = ttlDays;
                 ttlInp.style.cssText = FF + 'width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;';
                 ttlInp.onchange = () => {
-                    const v = Math.max(1, +ttlInp.value || 5);
+                    const v = Math.min(365, Math.max(1, Math.round(+ttlInp.value) || 5));
                     ttlInp.value = v;
                     window.adamBridge?.setPref('persistTTLDays', v);
                     fetch(`${ENGINE}/api/v1/cache/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ persistTTLDays: v }) }).catch(() => {});
@@ -905,10 +914,7 @@ export function initSettingsPanel() {
             }
             makeMarkerRow('Explicit content',      'explicit-enabled', '[E]', 'Add [E] to filenames of explicit tracks', false);
             makeMarkerRow('Clean content',         'clean-enabled',    '[C]', 'Add [C] to filenames of clean/censored tracks', false);
-            makeMarkerRow('Apple Digital Masters', 'adm-enabled',      '[M]', 'Add [M] to filenames of tracks mastered for Apple Music', false);
-            dlBody.appendChild(makeRow('Playlist metadata',
-                makeIOSToggle(!!(prefs['use-songinfo-for-playlist']), v => window.adamBridge?.setTweak('use-songinfo-for-playlist', v)),
-                'Use original album track number and album name instead of playlist position when downloading a playlist', true));
+            makeMarkerRow('Apple Digital Masters', 'adm-enabled',      '[M]', 'Add [M] to filenames of tracks mastered for Apple Music', true);
         }
 
         function _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable = true) {
@@ -1053,9 +1059,6 @@ export function initSettingsPanel() {
             const embedArtToggle = makeIOSToggle(prefs['dl-embed-art'] !== false, v => window.adamBridge?.setTweak('dl-embed-art', v));
             dlBody.appendChild(makeRow('Embed artwork', embedArtToggle, null, false));
 
-            const motionArtToggle = makeIOSToggle(!!(prefs['dl-motion-art']), v => window.adamBridge?.setTweak('dl-motion-art', v));
-            dlBody.appendChild(makeRow('Download animated artwork', motionArtToggle, 'Save motion cover as a separate video file alongside the track', false));
-
             // ── MV format ──
             dlBody.appendChild(_dlSubhead('Music Video'));
             const MV_RES_OPTS = [
@@ -1086,8 +1089,6 @@ export function initSettingsPanel() {
             dlBody.appendChild(_dlSubhead('Lyrics'));
             const lyricsToggle = makeIOSToggle(prefs['dl-lyrics'] !== false, v => window.adamBridge?.setTweak('dl-lyrics', v));
             dlBody.appendChild(makeRow('Embed lyrics', lyricsToggle, null, false));
-            const timedLyricsToggle = makeIOSToggle(prefs['dl-timed-lyrics'] !== false, v => window.adamBridge?.setTweak('dl-timed-lyrics', v));
-            dlBody.appendChild(makeRow('Timed lyrics (SYLT)', timedLyricsToggle, null, false));
 
             // ── Content markers ──
             _buildContentMarkersRows(dlBody, prefs, makeRow, makeIOSToggle, makeMiniBtn);
@@ -1301,6 +1302,7 @@ export function initSettingsPanel() {
                 btn.style.minWidth = '58px';
                 keyBtns[act.id] = btn;
                 btn.onclick = () => {
+                    shared._hotkeyCapture?.(null); // another button still waiting for a key gets its label back
                     btn.textContent = 'Press a key…';
                     shared._hotkeyCapture = (key) => {
                         if (key) { _hotkeyBindings[act.id] = key; _hotkeySaveBindings(); }
@@ -1549,7 +1551,7 @@ export function initSettingsPanel() {
                 'display:flex;align-items:center;justify-content:center;margin-top:16px;' +
                 'backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;';
             closeBtn.onmouseenter = () => { closeBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.14)'; closeBtn.style.color = '#fff'; };
-            closeBtn.onmouseleave = () => { closeBtn.style.background = 'rgba(30,30,32,0.85)'; closeBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.6)'; };
+            closeBtn.onmouseleave = () => { closeBtn.style.background = 'rgb(var(--adam-surface,30 30 32) / 0.85)'; closeBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.6)'; };
             closeBtn.onclick = closeSettings;
             dlg.appendChild(closeBtn);
 

@@ -65,10 +65,15 @@ impl App {
     }
 
     pub(super) fn is_loved(&self, item: &Item) -> bool {
+        self.is_loved_id(&item.id)
+    }
+
+    /// What was chosen here, else what the page on screen says.
+    pub(super) fn is_loved_id(&self, id: &str) -> bool {
         self.loved
-            .get(&item.id)
+            .get(id)
             .copied()
-            .unwrap_or_else(|| matches!(&self.state, State::Ready(l) if l.loved.contains(&item.id)))
+            .unwrap_or_else(|| matches!(&self.state, State::Ready(l) if l.loved.contains(id)))
     }
 
     pub(super) fn mark(&mut self, item: &Item, mark: Mark, cx: &mut Context<Self>) {

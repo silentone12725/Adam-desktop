@@ -310,6 +310,8 @@ pub struct Direct {
     /// Set by [`shutdown`](Self::shutdown): no player is made after it.
     closed: AtomicBool,
     enabled: AtomicBool,
+    /// Pause was the last thing asked for: a load still opening its track starts it paused.
+    held: AtomicBool,
     pipewire: AtomicBool,
     /// The last volume the app set (percent), -1 before any: a player made later starts at it.
     volume: std::sync::atomic::AtomicI32,
@@ -392,6 +394,7 @@ impl Direct {
             factory,
             closed: AtomicBool::new(false),
             enabled: AtomicBool::new(false),
+            held: AtomicBool::new(false),
             pipewire: AtomicBool::new(false),
             volume: std::sync::atomic::AtomicI32::new(-1),
             out_ver: AtomicU64::new(0),
@@ -758,6 +761,10 @@ impl Direct {
             g.fallback_reason = None;
             g.dsp_bypassed = false;
         }
+        // A very short track can be over already, and the reset has just forgotten that it ended: the player still knows.
+        if player.state() == PlayerState::Stopped && player.heard_position().is_some() {
+            self.lock().ended = true;
+        }
         if start_ms > 0
             && let Err(reason) = start_at(&player, start_ms)
         {
@@ -822,6 +829,11 @@ impl Direct {
         let g = self.lock();
         g.owner.as_ref()?;
         g.player.clone()
+    }
+
+    /// Remembers whether the load on its way should start paused (`pause`), or not (`resume`, `stop`, a new load).
+    pub(crate) fn hold(&self, on: bool) {
+        self.held.store(on, Ordering::SeqCst);
     }
 
     pub fn pause(&self) -> bool {
@@ -943,6 +955,8 @@ impl Direct {
 // ── the seam in the vlc routes ──────────────────────────────────────────────────────────────────────────────────────────
 
 pub(crate) fn pause(e: &Engine) -> Option<Response> {
+    // Before looking for a player: a load that has none yet reads this once it has started its track.
+    e.direct.hold(true);
     e.direct.is_active().then(|| {
         e.direct.pause();
         Response::new(200)
@@ -950,6 +964,7 @@ pub(crate) fn pause(e: &Engine) -> Option<Response> {
 }
 
 pub(crate) fn resume(e: &Engine) -> Option<Response> {
+    e.direct.hold(false);
     e.direct.is_active().then(|| {
         e.direct.resume();
         Response::new(200)
@@ -958,6 +973,7 @@ pub(crate) fn resume(e: &Engine) -> Option<Response> {
 
 pub(crate) fn stop(e: &Engine) -> Option<Response> {
     // Ordered with the loads even when nothing is playing yet: a load still opening its track must not start it after this.
+    e.direct.hold(false);
     let mut stopped = false;
     e.vlc_loads.stop(|| stopped = e.direct.stop());
     stopped.then(|| Response::new(200))
@@ -1015,7 +1031,14 @@ pub(crate) fn try_load(
         }
         return try_load_spatial(e, r, &pm, session_id, sess, start_ms);
     }
-    let load_seq = e.vlc_loads.begin();
+    // A queued track replaces nothing: it must not cancel a load still on its way, only give way to one.
+    let load_seq = match queue {
+        Some(_) => e.vlc_loads.current(),
+        None => {
+            e.direct.hold(false);
+            e.vlc_loads.begin()
+        }
+    };
     let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
     // This session's download goes first (nothing to hold back when it is already well
     // ahead or finished).
@@ -1153,7 +1176,11 @@ fn apply_track(
         } else {
             e.direct.begin(session_id, t, start_ms, sess.duration_ms)
         };
-        r.map_err(Skip::Failed)
+        r.map_err(Skip::Failed)?;
+        if e.direct.held.load(Ordering::SeqCst) {
+            e.direct.pause();
+        }
+        Ok(())
     });
     match applied {
         None => {
@@ -1193,6 +1220,7 @@ fn try_load_spatial(
     sess: &Session,
     start_ms: i64,
 ) -> Option<Response> {
+    e.direct.hold(false);
     let load_seq = e.vlc_loads.begin();
     let (mut writer, reader, handle) = match crate::livebuf::live() {
         Ok(t) => t,

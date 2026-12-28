@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,7 @@ func TestPeerLookupFailures(t *testing.T) {
 		paths   []string
 		want    string
 	}{
-		"missing table": {"", []string{filepath.Join(dir, "none")}, "no such file"},
+		"missing table": {"", []string{filepath.Join(dir, "none")}, "none"},
 		"no entry":      {"header\nshort line\n", []string{table}, "no socket entry"},
 		"bad uid":       {"header\n" + row + "x\n", []string{table}, "invalid syntax"},
 		"found":         {"header\n" + row + "1234\n", []string{filepath.Join(dir, "none"), table}, ""},
@@ -63,7 +64,8 @@ func TestPeerLookupFailures(t *testing.T) {
 	}
 	defer l.Close()
 	procNetPaths = []string{filepath.Join(dir, "none")}
-	if guardListener(l) != l {
+	// Windows has no such table: it asks the system who owns a connection, so it guards regardless.
+	if runtime.GOOS != "windows" && guardListener(l) != l {
 		t.Error("guarded without a table to check against")
 	}
 	t.Setenv("ADAM_ALLOW_OTHER_USERS", "1")

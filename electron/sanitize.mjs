@@ -43,8 +43,8 @@ const HEADER = new RegExp(String.raw`(?<![\w-])(set-cookie|cookie|proxy-authoriz
 const HEADER_EOL = new RegExp(String.raw`(?<![\w-])(?:set-cookie|cookie|proxy-authorization|authorization|x-apple-[\w-]+)${SEP}\s*$`, 'i');
 
 // 2. name=value, for names that hold secrets.
-const KV = new RegExp(String.raw`(?<![\w-])((?:[\w-]{0,24}?(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|session[_-]?id)|sk|idms[\w]*)[\w-]{0,24})(${SEP})([^\s"'\\,;&}\])]+)`, 'gi');
-const KV_EOL = new RegExp(String.raw`(?<![\w-])(?:[\w-]{0,24}?(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|session[_-]?id)|sk|idms[\w]*)[\w-]{0,24}${SEP}\s*$`, 'i');
+const KV = new RegExp(String.raw`(?<![\w-])((?:[\w-]{0,24}?(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|session[_-]?id)|(?:[\w-]{0,24}?[_-])?sk(?![a-z])|idms[\w]*)[\w-]{0,24})(${SEP})([^\s"'\\,;&}\])]+)`, 'gi');
+const KV_EOL = new RegExp(String.raw`(?<![\w-])(?:[\w-]{0,24}?(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|session[_-]?id)|(?:[\w-]{0,24}?[_-])?sk(?![a-z])|idms[\w]*)[\w-]{0,24}${SEP}\s*$`, 'i');
 
 // 3. Device identifiers are only secret when labelled: bare 16-hex job and track IDs are kept.
 const LABELLED_ID = new RegExp(String.raw`(?<![\w-])((?:android|device|adi|guid|udid)[\w-]{0,20})(${SEP})([0-9a-fA-F-]{16,})(?![\w])`, 'gi');

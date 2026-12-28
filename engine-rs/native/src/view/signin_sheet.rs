@@ -162,7 +162,7 @@ impl App {
                     link("si-fix", tr("Open {host}").replace("{host}", &host), rgb(0xff9a94))
                         .underline()
                         .on_click(cx.listener(move |_, _, _, _| {
-                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                            let _ = crate::links::open_web(&url);
                         })),
                 );
             }

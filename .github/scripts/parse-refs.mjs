@@ -11,9 +11,11 @@ const REF_WORDS = ['ref', 'refs', 'see', 'related to'];
 export function stripNonProse(body) {
     let s = String(body ?? '').replace(/\r\n?/g, '\n');
     s = s.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
-    s = s.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[`~]*[ \t]*(?:\n|$)|$)/gm, '\n');
+    // A fence runs to its closing line, or to the end of the body. The lines are walked one by one: with the m flag a bare
+    // `$` alternative would end the block at the first line.
+    s = s.replace(/^[ \t]*((`)\2{2,}(?![^\n]*`)|~{3,})[^\n]*(?:\n(?![ \t]*\1[`~]*[ \t]*$)[^\n]*)*(?:\n[ \t]*\1[`~]*[ \t]*$)?/gm, '');
     s = s.replace(/^[ \t]*>.*$/gm, ' ');
-    s = s.replace(/`[^`\n]*`/g, ' ');
+    s = s.replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, ' '); // inline code, delimited by runs of the same length
     return s;
 }
 

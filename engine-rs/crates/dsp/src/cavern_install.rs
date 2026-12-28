@@ -160,10 +160,18 @@ pub fn build_and_install_to(dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf>
         Some(v) => bail!("the .NET SDK 8.0 or newer is needed (found {v}); install dotnet-sdk"),
         None => bail!("the .NET SDK 8.0 is needed to build Cavern and was not found; install dotnet-sdk"),
     }
-    let work = bad_apple_appdir::private_temp().map_err(|e| anyhow!("private temp folder: {e}"))?;
-    let r = build_in(&work, dest, note);
-    let _ = std::fs::remove_dir_all(&work);
-    r
+    let root = bad_apple_appdir::private_temp().map_err(|e| anyhow!("private temp folder: {e}"))?;
+    in_work_dir(&root, |work| build_in(work, dest, note))
+}
+
+/// Runs `f` in a new folder under `root` and removes only that folder: `root` is shared with the rest of the engine
+/// (render sockets, the DRM fallback folder).
+fn in_work_dir<T>(root: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let work = tempfile::Builder::new()
+        .prefix("cavern-build-")
+        .tempdir_in(root)
+        .map_err(|e| anyhow!("private temp folder: {e}"))?;
+    f(work.path())
 }
 
 fn build_in(work: &Path, dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
@@ -247,6 +255,19 @@ pub fn install_file(bin: &Path, dest: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_build_folder_is_removed_and_its_neighbours_are_not() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("session"), b"kept").unwrap();
+        let work = in_work_dir(root.path(), |w| {
+            std::fs::write(w.join("source"), b"x")?;
+            Ok(w.to_path_buf())
+        })
+        .unwrap();
+        assert!(work.starts_with(root.path()) && work != root.path() && !work.exists());
+        assert!(root.path().join("session").exists());
+    }
 
     #[test]
     fn the_dotnet_major_version_is_read() {

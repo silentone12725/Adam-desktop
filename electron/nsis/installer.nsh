@@ -144,6 +144,7 @@ FunctionEnd
       SetShellVarContext all
     ${EndIf}
   ${EndIf}
+  !insertmacro AdamSchemeRemove "adam"
   !insertmacro AdamSchemeRemove "music"
   !insertmacro AdamSchemeRemove "musics"
   !insertmacro AdamSchemeRemove "itms"

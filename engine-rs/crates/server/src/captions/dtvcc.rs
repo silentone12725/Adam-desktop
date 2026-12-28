@@ -226,7 +226,8 @@ impl Service {
                 0x92 => {
                     if let Some(w) = self.window() {
                         w.row = usize::from(args[0] & 0x0f).min(w.rows.len().saturating_sub(1));
-                        w.column = usize::from(args[1] & 0x3f);
+                        // Never past the window's width: a backspace from there would index outside it.
+                        w.column = usize::from(args[1] & 0x3f).min(w.rows.first().map_or(0, Vec::len));
                     }
                 }
                 0x98..=0x9f => self.define(usize::from(code - 0x98), args),
@@ -336,5 +337,18 @@ impl Service {
             });
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pen_placed_past_the_window_cannot_reach_outside_it() {
+        let mut s = Service::default();
+        // A visible window of 1 row and 4 columns, the pen at column 63, then a backspace.
+        s.read(&[0x98, 0x20, 0, 0, 0x00, 3, 0, 0x92, 0, 63, 0x08, b'a']);
+        assert_eq!(s.blocks().len(), 1);
     }
 }

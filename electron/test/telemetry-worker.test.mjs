@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
 // The collector Worker against a fake D1: both levels, validation, forget, stats and the auth check, plus the abuse
 // controls (browser filter, proof of work, replay suppression, daily new-device cap, kill switch, rate limits).
 import { test } from 'node:test';
@@ -53,7 +55,9 @@ function fakeEnv(vars = {}) {
             for (const { sql, args } of list) {
                 log.push({ sql, args });
                 if (/^INSERT INTO devices/.test(sql)) devices.set(args[0], { first_seen: devices.get(args[0])?.first_seen ?? args[1], last_seen: args[1], payload: args[2] });
-                else if (/^INSERT INTO users/.test(sql)) users.set(args[0], { device: args[1], last_seen: args[2] });
+                else if (/^INSERT INTO users/.test(sql)) {
+                    if (users.has(args[0]) || [...users.values()].filter((u) => u.device === args[1]).length < args[3]) users.set(args[0], { device: args[1], last_seen: args[2] });
+                }
                 else if (/^DELETE FROM users/.test(sql)) users.delete(args[0]);
                 else if (/^DELETE FROM devices/.test(sql)) { if (![...users.values()].some((u) => u.device === args[0])) devices.delete(args[0]); }
             }
@@ -517,4 +521,33 @@ test('a compressed IPv6 address is limited by its /64, not by part of its host',
         await get(env, '/v1/challenge', { 'cf-connecting-ip': ip });
     }
     assert.deepEqual([...new Set(keys)], ['2001:db8:0:0']);
+});
+
+test('a changed payload replayed inside ten minutes is not written; turning down to minimal is', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+    const { env, devices, counts } = fakeEnv();
+    const stored = () => JSON.parse([...devices.values()][0].payload);
+    await post(env, '/v1/ping', full());
+    const writes = counts().batches;
+    const changed = full({ memory: { ramGB: '32' } });
+    assert.deepEqual(await (await post(env, '/v1/ping', changed)).json(), { ok: true, unchanged: true });
+    assert.equal(counts().batches, writes);
+    await post(env, '/v1/ping', full({ level: 'minimal' }));
+    assert.equal(stored().level, 'minimal');
+    await post(env, '/v1/ping', changed); // and back up again waits
+    assert.equal(stored().level, 'minimal');
+    t.mock.timers.tick(601 * 1000);
+    await post(env, '/v1/ping', changed);
+    assert.equal(stored().memory.ramGB, '32');
+});
+
+test('the per-device user cap holds in the real statement, and a recorded user is still renewed at the cap', async () => {
+    const source = readFileSync(new URL('../../telemetry-worker/worker.js', import.meta.url), 'utf8');
+    const sql = /'(INSERT INTO users [^']+)'/.exec(source)[1].replace(/\?(\d)/g, ':p$1');
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('../../telemetry-worker/schema.sql', import.meta.url), 'utf8'));
+    const insert = (user, now) => db.prepare(sql).run({ p1: user, p2: 'device', p3: now, p4: 2 });
+    for (const u of ['a', 'b', 'c']) insert(u, 1);
+    insert('a', 5);
+    assert.deepEqual(db.prepare('SELECT user_id, last_seen FROM users ORDER BY user_id').all().map((r) => [r.user_id, r.last_seen]), [['a', 5], ['b', 1]]);
 });

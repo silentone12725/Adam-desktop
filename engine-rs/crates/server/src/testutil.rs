@@ -404,6 +404,17 @@ pub struct FakeVideoSource {
     pub direct_ok: bool,
 }
 
+struct StalledSource;
+
+impl Source for StalledSource {
+    fn stream(&self, ctx: &Context, _: &mut dyn Write) -> Result<()> {
+        while ctx.err().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(ctx.check()?)
+    }
+}
+
 struct FromSource {
     fx: DirectFixture,
     from: usize,
@@ -455,6 +466,14 @@ impl DirectSeekable for FakeVideoSource {
     fn direct_source_from(&self, _: &Context, start_sec: f64) -> Result<(Arc<dyn Source>, DirectInfo)> {
         if !self.direct_ok {
             return Err(anyhow!("unexpected EOF"));
+        }
+        // A seek to 1000 s or later plans a source that delivers nothing until it is cancelled.
+        if start_sec >= 1000.0 {
+            let info = DirectInfo {
+                start_sec,
+                ts_offset: -10.0,
+            };
+            return Ok((Arc::new(StalledSource), info));
         }
         let from = (start_sec as usize).min(self.fx.frags.len());
         Ok((

@@ -280,7 +280,7 @@ func (s *APIServer) handlePlaybackAudio(w http.ResponseWriter, r *http.Request) 
 	// MV sessions stream audio direct to MSE — skip disk cache to avoid
 	// colliding with same-AssetID song cache entries.
 	if s.diskCache != nil && sess.Type != "mv" && seekSec == 0 {
-		qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
+		qualifier := sessionCacheQualifier(sess)
 		if f, ok := s.diskCache.Get(sess.AssetID, qualifier); ok {
 			defer f.Close()
 			w.Header().Set("Content-Type", "audio/mp4")
@@ -451,7 +451,7 @@ func (s *APIServer) handlePlaybackPrecache(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
+	qualifier := sessionCacheQualifier(sess)
 	if _, inCache := s.diskCache.Path(sess.AssetID, qualifier); inCache {
 		w.WriteHeader(http.StatusNoContent) // already in cache
 		return

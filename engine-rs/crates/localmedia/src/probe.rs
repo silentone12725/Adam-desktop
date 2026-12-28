@@ -173,7 +173,7 @@ fn clock_time(v: &Value) -> Option<i64> {
         .parse::<i64>()
         .ok()?
         .checked_mul(3600)?
-        .checked_add(m.parse::<i64>().ok()? * 60)?;
+        .checked_add(m.parse::<i64>().ok()?.checked_mul(60)?)?;
     let sec = sec.parse::<f64>().ok().filter(|s| s.is_finite())?;
     whole.checked_mul(1_000_000)?.checked_add((sec * 1e6) as i64)
 }
@@ -299,6 +299,11 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_duration_tag_too_large_to_count_is_ignored() {
+        assert_eq!(clock_time(&Value::from("0:999999999999999999:0")), None);
+    }
 
     #[test]
     fn a_subtitle_streams_title_is_not_the_files() {

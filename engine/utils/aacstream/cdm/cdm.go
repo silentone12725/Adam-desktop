@@ -87,7 +87,11 @@ func NewCDM(privateKey string, clientID []byte, initData []byte) (*CDM, error) {
 
 // Creates a new CDM object using the default device configuration.
 func NewDefaultCDM(initData []byte) (*CDM, error) {
-	return NewCDM(DefaultPrivateKey, DefaultClientID, initData)
+	// Each key request reloads the identity (InitConstants), so another one may be writing these right now.
+	initMu.Lock()
+	key, clientID := DefaultPrivateKey, DefaultClientID
+	initMu.Unlock()
+	return NewCDM(key, clientID, initData)
 }
 
 // Generates the license request data.  This is sent to the license server via

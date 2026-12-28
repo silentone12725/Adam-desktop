@@ -77,6 +77,7 @@ impl Dl {
                 bytes_done: 1 << 20,
                 bytes_total: 4 << 20,
                 output: String::new(),
+                source: String::new(),
                 error: "boom".into(),
             })
             .collect();
@@ -140,7 +141,8 @@ fn tick_io(checked: HashSet<String>, expect: HashMap<String, i64>, root: PathBuf
         }
         let path = PathBuf::from(&j.output);
         let r = dl::verify(&path, expect.get(&j.asset_id).copied().unwrap_or(0));
-        if r.is_err() && dl::may_remove(&path, &root) {
+        // A job that found a file of that name did not write it: it may be another song's, so it stays.
+        if r.is_err() && !j.source.is_empty() && dl::may_remove(&path, &root) {
             // The engine skips a file that exists: a retry could never replace the bad one.
             let _ = std::fs::remove_file(&path);
         }
@@ -389,7 +391,7 @@ impl App {
         {
             let retrier = &self.dl.retrier;
             for b in &mut self.dl.batches {
-                next.extend(b.due(&jobs, &|id| retrier.pending(id), s.playlist_m3u8));
+                next.extend(b.due(&jobs, &|id| retrier.unsettled(id), s.playlist_m3u8));
             }
         }
         for n in next {
@@ -405,7 +407,8 @@ impl App {
                 },
             });
         }
-        let waiting = jobs.iter().any(|j| self.dl.retrier.pending(&j.id));
+        // A retry just sent counts too: with nothing else going, polling would stop before the new job is seen.
+        let waiting = jobs.iter().any(|j| self.dl.retrier.unsettled(&j.id));
         let busy = jobs.iter().any(|j| !j.phase.is_terminal());
         self.dl.jobs = jobs;
         let keep = self.dl.open || busy || waiting;
@@ -1128,6 +1131,23 @@ mod track_tests {
     }
 
     #[test]
+    fn a_bad_file_is_removed_only_by_the_job_that_wrote_it() {
+        let root = std::env::temp_dir().join(format!("adam-dl-own-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let out = root.join("Same Name.m4a");
+        for (source, kept) in [("", true), ("network", false)] {
+            std::fs::write(&out, "not audio").unwrap();
+            let body = serde_json::json!([{"jobId": "j", "assetId": "1", "phase": "done", "output": out, "source": source}]);
+            let body = body.to_string();
+            let _e = crate::engine::fake::install(move |_, _, _| Some((200, body.clone())));
+            let tick = super::tick_io(Default::default(), Default::default(), root.clone(), Vec::new());
+            assert!(tick.verdicts[0].1.is_err());
+            assert_eq!(out.exists(), kept, "source {source:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_library_video_downloads_by_its_catalog_id() {
         assert_eq!(track_of(&video("i.abc", Some("1162227943")), 600).map(|t| t.id), Some("1162227943".into()));
         assert!(track_of(&video("i.abc", None), 600).is_none(), "no catalog copy: nothing to fetch");
@@ -1376,6 +1396,7 @@ mod poll_tests {
             bytes_done: 1,
             bytes_total: 1,
             output: dir.join(format!("{asset}.m4a")).to_string_lossy().into_owned(),
+            source: String::new(),
             error: String::new(),
         };
         app.update(cx, |a, cx| {

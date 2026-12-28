@@ -105,3 +105,26 @@ func TestDownloadMVSegmentsStreaming_cancelPropagates(t *testing.T) {
 		t.Error("expected error on cancelled context, got nil")
 	}
 }
+
+// A cancel between two segments must not look like a finished stream: the caller would index it as the whole video.
+// Every segment is cached, so nothing else notices the cancel. Repeated because the producer's select is random.
+func TestDownloadMVSegmentsStreaming_cancelBetweenCachedSegmentsIsAnError(t *testing.T) {
+	old := MVCacheMaxBytes()
+	SetMVCacheMaxBytes(1 << 20)
+	t.Cleanup(func() { SetMVCacheMaxBytes(old) })
+	urls := []string{"https://cdn.invalid/cancel-0", "https://cdn.invalid/cancel-1"}
+	for _, u := range urls {
+		PutCachedMVSegment(u, []byte("x"))
+	}
+	for range 50 {
+		ctx, cancel := context.WithCancel(context.Background())
+		var out bytes.Buffer
+		err := DownloadMVSegmentsStreaming(ctx, urls, writerFunc(func(p []byte) (int, error) {
+			cancel()
+			return out.Write(p)
+		}), 2)
+		if err == nil && out.Len() != len(urls) {
+			t.Fatalf("truncated stream (%d of %d segments) reported as success", out.Len(), len(urls))
+		}
+	}
+}

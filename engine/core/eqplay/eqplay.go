@@ -119,7 +119,11 @@ func finish(rate, ch int, dur float64) (Info, error) {
 	if ch < 1 || ch > 2 {
 		return Info{}, ErrUnsupported
 	}
-	return Info{Rate: rate, Channels: ch, Frames: int64(math.Round(dur * float64(rate)))}, nil
+	frames := int64(math.Round(dur * float64(rate)))
+	if frames > (math.MaxUint32-headerLen)/int64(ch*bytesPerFrame) {
+		return Info{}, errors.New("eqplay: too long for a WAV file")
+	}
+	return Info{Rate: rate, Channels: ch, Frames: frames}, nil
 }
 
 // wavHeader is a canonical 44-byte header for float32 PCM with a known data size.

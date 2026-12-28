@@ -3,6 +3,7 @@ package main
 import (
 	"engine/core/drm"
 	"engine/core/pipeline"
+	"engine/core/playback"
 )
 
 // clampQuality limits requested audio variants to what FairPlay allows right now. Lossless and Atmos are
@@ -44,3 +45,14 @@ func playbackCacheQualifier(codec string, sampleRate int) string {
 }
 
 const hiResQualifierSuffix = "-hires"
+
+// sessionCacheQualifier is playbackCacheQualifier for a session. A rendered Atmos track (SpatialAudio set) is a
+// different file from the plain one of the same codec, and from another layout's render, so it caches under its own
+// name: keyed by codec alone, the FFmpeg binaural AAC replaced the stereo AAC and the other way round.
+func sessionCacheQualifier(sess *playback.Session) string {
+	q := playbackCacheQualifier(sess.Codec, sess.SampleRate)
+	if sess.SpatialAudio != "" {
+		q += "-" + sess.SpatialAudio
+	}
+	return q
+}

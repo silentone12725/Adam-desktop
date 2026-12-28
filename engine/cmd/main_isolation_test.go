@@ -22,6 +22,9 @@ func TestMain(m *testing.M) {
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	os.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	os.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	// Windows ignores the XDG variables; these are what os.UserConfigDir and os.UserCacheDir read there.
+	os.Setenv("APPDATA", filepath.Join(dir, "config"))
+	os.Setenv("LOCALAPPDATA", filepath.Join(dir, "cache"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

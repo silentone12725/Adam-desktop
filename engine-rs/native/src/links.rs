@@ -261,6 +261,40 @@ pub fn is_link(arg: &str) -> bool {
     resolve(arg).is_some()
 }
 
+// ---- Opening a web page ----------------------------------------------------------------------------------------------------
+
+/// The program and arguments that show `url` in the default browser; None for anything that is not a web address.
+fn browser_command(url: &str) -> Option<(&'static str, Vec<&str>)> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return None;
+    }
+    Some(if cfg!(windows) {
+        // Not through `cmd /c start`: it would read the `&` of a query as a second command.
+        ("rundll32", vec!["url.dll,FileProtocolHandler", url])
+    } else if cfg!(target_os = "macos") {
+        ("open", vec![url])
+    } else {
+        ("xdg-open", vec![url])
+    })
+}
+
+/// Opens `url` in the default browser. (A test opens nothing.)
+pub fn open_web(url: &str) -> std::io::Result<()> {
+    let Some((program, args)) = browser_command(url) else {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a web address"));
+    };
+    if cfg!(test) {
+        return Ok(());
+    }
+    std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
 // ---- Registering the schemes with the operating system ----------------------------------------------------------------------
 
 /// The `.desktop` entry that claims the schemes and offers Bad Apple for media files. `%U` receives the links and files.
@@ -366,6 +400,13 @@ mod tests {
 
     fn open(s: Source) -> Option<Action> {
         Some(Action::Open(s))
+    }
+
+    #[test]
+    fn only_web_addresses_are_handed_to_the_browser() {
+        let url = "https://www.last.fm/api/auth/?api_key=k&token=t";
+        assert_eq!(browser_command(url).and_then(|(_, a)| a.last().copied()), Some(url));
+        assert!(browser_command("file:///etc/passwd").is_none() && browser_command("-x").is_none());
     }
 
     #[test]

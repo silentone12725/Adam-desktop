@@ -427,6 +427,9 @@ func (s *APIServer) startVsegSessionFrom(id, assetID string, startSec float64) (
 	if _, hit := s.diskCache.Path(assetID, qualifier); hit {
 		if seek, err := s.loadCachedSeek(assetID, qualifier); err == nil {
 			s.setActiveVsegSession(id, seek)
+			if s.stopIfReleased(id) {
+				return 0, fmt.Errorf("session %s was released", id)
+			}
 			log.Printf("[vseg] seek cache hit id=%s actual=%.3f frags=%d", id, actual, seek.idx.FragCount())
 			return actual, nil
 		}
@@ -485,6 +488,27 @@ const (
 	directFirstTimeout = 8 * time.Second // from plan to the first complete fragment
 )
 
+// errSeekSuperseded: a newer seek, a stop or a release cancelled the direct seek. Starting an FFmpeg producer for it would
+// undo that.
+var errSeekSuperseded = errors.New("seek superseded")
+
+// producedPast reports whether vs has produced output beyond t, or ended cleanly. A producer that failed stopped wherever
+// it broke, which says nothing about t.
+func producedPast(vs *vsegSession, t float64) bool {
+	vs.mu.RLock()
+	done, err := vs.done, vs.err
+	vs.mu.RUnlock()
+	if done && err == nil {
+		return true
+	}
+	for _, ft := range vs.idx.AllFragTimings() {
+		if ft.T > t {
+			return true
+		}
+	}
+	return false
+}
+
 // startVsegSessionDirect starts a fragment-level seek session and returns once its
 // first fragment is indexed, so the caller can still fall back to the FFmpeg producer
 // if anything fails before that.
@@ -509,7 +533,7 @@ func (s *APIServer) startVsegSessionDirect(id, assetID string, startSec float64)
 	holdBackgroundUntilPlayable(ctx, vs)
 	go s.runVsegDirectProducer(ctx, id, src, vs)
 	if s.stopIfReleased(id) {
-		return pipeline.DirectInfo{}, fmt.Errorf("session %s was released", id)
+		return pipeline.DirectInfo{}, errSeekSuperseded
 	}
 
 	deadline := time.NewTimer(directFirstTimeout)
@@ -525,6 +549,10 @@ func (s *APIServer) startVsegSessionDirect(id, assetID string, startSec float64)
 		vs.mu.RLock()
 		done, perr := vs.done, vs.err
 		vs.mu.RUnlock()
+		// Before done: a cancelled producer finishes too, and must not look like one that failed.
+		if ctx.Err() != nil {
+			return pipeline.DirectInfo{}, errSeekSuperseded
+		}
 		if done {
 			vs.cancel()
 			if perr == nil {
@@ -537,7 +565,7 @@ func (s *APIServer) startVsegSessionDirect(id, assetID string, startSec float64)
 			vs.cancel()
 			return pipeline.DirectInfo{}, errors.New("timed out waiting for the first direct fragment")
 		case <-ctx.Done():
-			return pipeline.DirectInfo{}, ctx.Err()
+			return pipeline.DirectInfo{}, errSeekSuperseded
 		case <-tick.C:
 		}
 	}
@@ -937,19 +965,7 @@ func (s *APIServer) handlePlaybackVsegSeek(w http.ResponseWriter, r *http.Reques
 				// fires incorrectly when the next indexed fragment is still before tSec
 				// (e.g. base has T=0.0,0.96,1.33 and tSec=147 — frag#2 not yet finalized
 				// makes FragCount()=3 > fragN+1=2 true, wrongly returning fragN=1/T=0.96).
-				base.mu.RLock()
-				baseDone := base.done
-				base.mu.RUnlock()
-				basePast := baseDone
-				if !basePast {
-					for _, ft := range base.idx.AllFragTimings() {
-						if ft.T > tSec {
-							basePast = true
-							break
-						}
-					}
-				}
-				if basePast {
+				if producedPast(base, tSec) {
 					// Switch active to base; cancel any running seek producer.
 					state.mu.Lock()
 					old := state.active
@@ -981,19 +997,7 @@ func (s *APIServer) handlePlaybackVsegSeek(w http.ResponseWriter, r *http.Reques
 		if active != nil && active != base && !active.direct {
 			fragN, frag, hasIt := active.idx.FragIndexForTime(tSec, active.spw.Written())
 			if hasIt {
-				active.mu.RLock()
-				activeDone := active.done
-				active.mu.RUnlock()
-				activePast := activeDone
-				if !activePast {
-					for _, ft := range active.idx.AllFragTimings() {
-						if ft.T > tSec {
-							activePast = true
-							break
-						}
-					}
-				}
-				if activePast {
+				if producedPast(active, tSec) {
 					log.Printf("[vseg/seek] instant from active seek id=%s tSec=%.3f fragN=%d fragT=%.3f", id, tSec, fragN, frag.T)
 					writeJSON(w, http.StatusOK, map[string]any{"n": fragN, "t": frag.T, "reinit": state.markInitKind(false)})
 					return
@@ -1016,6 +1020,10 @@ func (s *APIServer) handlePlaybackVsegSeek(w http.ResponseWriter, r *http.Reques
 			writeJSON(w, http.StatusOK, map[string]any{
 				"n": 0, "t": info.StartSec, "direct": true, "tsOffset": info.TsOffset, "reinit": reinit,
 			})
+			return
+		}
+		if errors.Is(dErr, errSeekSuperseded) {
+			http.Error(w, "seek superseded", http.StatusConflict)
 			return
 		}
 		log.Printf("[vseg/seek] direct seek unavailable id=%s t=%.3f: %v — falling back to FFmpeg", id, tSec, dErr)

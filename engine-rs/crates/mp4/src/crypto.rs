@@ -873,7 +873,11 @@ impl Senc {
                 h.size
             ));
         }
-        let raw_data = sr.bytes(h.payload_len() - 8);
+        // A large-size header takes 8 more of those 16 bytes, so the version and count may not fit.
+        let Some(raw_len) = h.payload_len().checked_sub(8) else {
+            return msg(format!("box size {} less than min size 24 with a large header", h.size));
+        };
+        let raw_data = sr.bytes(raw_len);
         let mut s = Senc {
             version,
             read_but_not_parsed: true,

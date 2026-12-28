@@ -151,6 +151,14 @@ fn adamplay_backend(drm_dir: &Path) -> Option<Arc<dyn bad_apple_drm::backend::Dr
     None
 }
 
+/// The disk cache as it is set up before the engine holds the session lock and the port. Unfinished downloads are left
+/// alone here: they may belong to an engine that is still running (see [`ApiServer::start`]).
+fn open_disk_cache(dir: &Path) -> Option<DiskCache> {
+    let dc = DiskCache::new(dir).ok()?;
+    crate::gates::invalidate_alac_cache_if_stale(dir);
+    Some(dc)
+}
+
 impl ApiServer {
     /// `NewAPIServer`: wires all subsystems and routes.
     pub fn new(port: u16, cfg: &ServerConfig) -> ApiServer {
@@ -329,8 +337,7 @@ impl ApiServer {
             let cache_base = bad_apple_appdir::cache();
             if !cache_base.as_os_str().is_empty() {
                 let playback_dir = cache_base.join("playback");
-                if let Ok(dc) = DiskCache::new(&playback_dir) {
-                    crate::gates::invalidate_alac_cache_if_stale(&playback_dir);
+                if let Some(dc) = open_disk_cache(&playback_dir) {
                     let (ctx, dc2) = (e.shutdown_ctx.clone(), dc.clone());
                     std::thread::spawn(move || {
                         while ctx.sleep(Duration::from_secs(3600)).is_ok() {
@@ -701,6 +708,18 @@ mod tests {
             "start succeeded although the certificate could not be published for pinning"
         );
         std::net::TcpListener::bind(("127.0.0.1", port)).expect("a failed start left the port bound");
+    }
+
+    #[test]
+    fn setting_up_the_disk_cache_leaves_unfinished_downloads_alone() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = dir.path().join("1-alac.m4a.tmp");
+        let stale = dir.path().join("2-alac.m4a");
+        std::fs::write(&tmp, "half").expect("write");
+        std::fs::write(&stale, "old").expect("write");
+        assert!(open_disk_cache(dir.path()).is_some());
+        assert!(tmp.exists(), "building the server deleted a running engine's download");
+        assert!(!stale.exists(), "the outdated lossless file was kept");
     }
 
     #[test]

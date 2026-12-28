@@ -569,7 +569,9 @@ fn menus_stay_inside_the_window(cx: &mut TestAppContext) {
             cx.notify();
         });
         cx.run_until_parked();
-        for sel in ["menu-row-17", "menu-sub"] {
+        // Adding to a playlist is not built: it is not offered.
+        assert!(cx.debug_bounds("menu-row-12").is_none() && cx.debug_bounds("menu-sub").is_none());
+        for sel in ["menu-row-17"] {
             let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel} drawn at y={y}"));
             assert!(
                 b.origin.y >= px(0.) && b.bottom() <= win.height,
