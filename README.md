@@ -7,23 +7,44 @@
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/tY4v52KpVV)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/silentone0725)
 
-An Apple Music desktop client for Linux and Windows.
+**Apple Music on Linux and Windows, with real lossless.**
 
-<img src="assets/screenshots/Blur-preview.png" alt="Blur theme" width="49%"/>
-<img src="assets/screenshots/Accented-preview.png" alt="Accent theme" width="49%"/>
+[Download](https://github.com/silentone12725/Adam-desktop/releases/latest) · [Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [Discord](https://discord.gg/tY4v52KpVV)
+
+<img src="assets/screenshots/Blur-preview.png" alt="Home page with the blur theme" width="49%"/>
+<img src="assets/screenshots/Accented-preview.png" alt="Home page with the accent theme" width="49%"/>
+
 </div>
 
 > [!IMPORTANT]
 > Adam is an unofficial client, not affiliated with or endorsed by Apple Inc. "Apple" and "Apple Music" are Apple's trademarks, used only to say what Adam works with. It is provided "as is", at your own risk, and needs an active Apple Music subscription.
 
+## Why Adam
+
+Apple Music in a browser stops at AAC, and Apple makes no app for Linux. Adam puts Apple's own web player in a desktop app and adds what it is missing: lossless and hi-res playback through Apple's own FairPlay libraries, downloads, themes, and proper media controls on your desktop.
+
 ## Features
 
-- **Lossless and hi-res** (ALAC up to 192 kHz) and AAC, with a badge showing the real format
-- **Music videos** up to 1080p, with subtitles and fullscreen
-- **Downloads** of songs, albums, playlists and videos, with cover art and your own filename templates
-- **Themes:** blurred wallpaper, album-art colours, saved presets or your own CSS
-- **Desktop integration:** MPRIS2 and Windows media controls, media keys, tray, mini player, launch at login
-- **Discord Rich Presence**, Last.fm and ListenBrainz
+**Sound**
+- Lossless and hi-res ALAC up to 24-bit / 192 kHz, and AAC
+- A badge in the player bar shows the codec, bit depth and sample rate that is really playing
+
+**Music videos and downloads**
+- Videos from 480p to 1080p, with subtitles, fullscreen and quick seeking
+- Save songs, albums, playlists and videos, with cover art, your own filename templates and folder
+
+**Look**
+- Blurred wallpaper, the Apple Music palette or your own CSS
+- Album pages take their colours from the artwork; presets can be saved and shared
+
+<p align="center"><img src="assets/screenshots/Features.png.png" alt="Theme, audio quality and cache settings" width="320"/></p>
+
+**Desktop**
+- MPRIS2 on Linux, media overlay and taskbar buttons on Windows, and hardware media keys
+- Tray, mini player, launch at login and Apple Music links
+- Discord Rich Presence, Last.fm and ListenBrainz
+
+<p align="center"><img src="assets/screenshots/MPRIS_integration.png" alt="Adam in the Linux media panel (MPRIS2)" width="600"/></p>
 
 ## Requirements
 
@@ -60,7 +81,15 @@ Lossless uses Apple's own FairPlay libraries, which Adam may not redistribute. T
 ## Signing in
 
 1. **Apple Music:** sign in on first launch, as on music.apple.com. This gives AAC playback, the catalogue and your library.
+
+   <p align="center"><img src="assets/screenshots/electron_login.png" alt="Apple Music sign-in" width="600"/></p>
+
 2. **Lossless:** open **Settings → Account → Sign In…** and enter your Apple Account and the verification code. Without this, playback uses AAC 256 kbps.
+
+   <p align="center">
+     <img src="assets/screenshots/engine_login.png" alt="Settings before the lossless sign-in" width="40%"/>
+     <img src="assets/screenshots/Account_logged_in.png" alt="Lossless account signed in" width="40%"/>
+   </p>
 
 ## Troubleshooting
 
