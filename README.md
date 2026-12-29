@@ -18,11 +18,21 @@ An Apple Music desktop client for Linux and Windows.
 
 ## Features
 
-- Lossless and hi-res playback up to 192 kHz, and AAC
-- Music videos up to 1080p, with subtitles
-- Downloads of songs, albums, playlists and videos
-- Themes: blurred wallpaper, album-art colours or your own CSS
-- Media keys, system now-playing, tray, mini player, Discord, Last.fm and ListenBrainz
+- **Lossless and hi-res** (ALAC up to 192 kHz) and AAC, with a badge showing the real format
+- **Music videos** up to 1080p, with subtitles and fullscreen
+- **Downloads** of songs, albums, playlists and videos, with cover art and your own filename templates
+- **Themes:** blurred wallpaper, album-art colours, saved presets or your own CSS
+- **Desktop integration:** MPRIS2 and Windows media controls, media keys, tray, mini player, launch at login
+- **Discord Rich Presence**, Last.fm and ListenBrainz
+
+## Requirements
+
+An active Apple Music subscription and an internet connection.
+
+| | Linux | Windows |
+|---|---|---|
+| **System** | x86_64, glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13 and later) | 64-bit Windows 10 (1709 or later) or Windows 11 |
+| **Disk** | about 310 MB, plus 68 MB for lossless | 144 MB installer, plus 68 MB for lossless |
 
 ## Download & Install
 
@@ -30,22 +40,58 @@ Get the file for your system from the [latest release](https://github.com/silent
 
 | File | For |
 |---|---|
-| `adam.run` | Linux (recommended, no root): `chmod +x adam.run && ./adam.run` |
+| `adam.run` | Linux, recommended, no root needed |
 | `Adam-<version>-x86_64.AppImage` | Linux, portable |
-| `adam-setup-<version>.exe` | Windows 10/11. If SmartScreen warns: **More info**, then **Run anyway** |
-| `adam-<version>.msix` | Windows package; trust the release's certificate first |
+| `adam-setup-<version>.exe` | Windows installer |
+| `adam-<version>.msix` | Windows package (sideload) |
 
-Linux needs glibc 2.38 or newer. Sign in to Apple Music on first launch; for lossless, also sign in under **Settings → Account**.
+**Linux**
 
-A rewritten native app is in early testing: see the [pre-releases](https://github.com/silentone12725/Adam-desktop/releases).
+```bash
+chmod +x adam.run && ./adam.run
+```
 
-## Help
+**Windows:** run the installer. If SmartScreen warns, choose **More info**, then **Run anyway**. For the MSIX, trust the certificate attached to the release first.
 
-The [guide](GUIDE.md) covers installing and uninstalling, links, both sign-ins, troubleshooting and building from source.
+Lossless uses Apple's own FairPlay libraries, which Adam may not redistribute. They are downloaded on your computer (about 68 MB, checksum-verified) during install or on first launch.
+
+**Uninstall:** `./adam.run --uninstall` on Linux (add `--keep-data` to keep your settings and sign-in), or Settings → Apps on Windows.
+
+## Signing in
+
+1. **Apple Music:** sign in on first launch, as on music.apple.com. This gives AAC playback, the catalogue and your library.
+2. **Lossless:** open **Settings → Account → Sign In…** and enter your Apple Account and the verification code. Without this, playback uses AAC 256 kbps.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| "Failed to fetch" or missing libraries (Linux) | Install the package Adam names |
+| "Engine port 20025 is already in use" | Close the other copy of Adam |
+| AppImage does not start | Run it with `--appimage-extract-and-run` |
+| No lossless | Sign in for lossless and check **Engine Status** in Settings |
+
+For logs, run Adam from a terminal with `ADAM_DEBUG=1`. More in the [guide](GUIDE.md#troubleshooting).
+
+## Privacy
+
+Usage statistics are optional and off until you answer. **Settings → Privacy** shows exactly what would be sent, and **Settings → Your data → Delete all Adam data** removes everything. See [PRIVACY.md](PRIVACY.md).
+
+## Build from source
+
+Needs Git LFS, Node.js, Go and VLC.
+
+```bash
+git lfs install
+git clone https://github.com/silentone12725/Adam-desktop
+cd Adam-desktop/electron && bash build.sh
+```
+
+Release builds and Windows are covered in the [guide](GUIDE.md#build).
 
 ## More
 
-- [Privacy and usage statistics](PRIVACY.md)
-- [Changelog](CHANGELOG.md) · [Nightly changelog](NIGHTLY_CHANGELOG.md)
-- [Contributors](CONTRIBUTORS.md) · [Report a bug](https://github.com/silentone12725/Adam-desktop/issues/new/choose)
+- [Guide](GUIDE.md): all install options, links, device identity, troubleshooting
+- [Changelog](CHANGELOG.md) · [Contributors](CONTRIBUTORS.md) · [Report a bug](https://github.com/silentone12725/Adam-desktop/issues/new/choose)
+- A rewritten native app is in early testing: see the [pre-releases](https://github.com/silentone12725/Adam-desktop/releases)
 - [MIT licence](LICENSE)
