@@ -1615,7 +1615,9 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                         app.banner_shown = true;
                         let frame = app.banner.as_ref().and_then(|b| {
                             let k = app.win_scale * f32::from(crate::theme::px(1.));
-                            b.want(full * k, (full * 3. / 7.).round() * k);
+                            if !app.away {
+                                b.want(full * k, (full * 3. / 7.).round() * k);
+                            }
                             b.frame()
                         });
                         row = row.child(hero_card_r(loaded, i, full, 7. / 3., frame));

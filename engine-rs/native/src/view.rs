@@ -248,6 +248,8 @@ pub struct App {
     places: scroll::Places,
     /// The page-wide banner was built in the last draw.
     banner_shown: bool,
+    /// The window did not have the focus at its last draw: moving covers hold their picture.
+    away: bool,
     scrollers: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::ScrollHandle>>,
     gliding: bool,
     /// The Songs page: its filter text, the focus of that box, the sort (column, ascending) and whether the menu is open.
@@ -672,6 +674,7 @@ impl App {
             fresh_start: false,
             places: Default::default(),
             banner_shown: false,
+            away: false,
             scrollers: Default::default(),
             gliding: false,
             eq: Default::default(),
@@ -1135,11 +1138,16 @@ impl App {
         }
         // In the tray or behind the mini player nothing is seen either.
         let hidden = self.desk_window_hidden();
-        if hidden && let Some(b) = &self.banner {
+        if (hidden || self.away) && let Some(b) = &self.banner {
             b.pause();
         }
         if hidden || crate::prefs::get_bool("reduce_motion", false) || self.video_covers() {
             self.players.clear();
+            return;
+        }
+        // Seen but not in use: the decoders stop and each card keeps its last frame.
+        if self.away {
+            self.players.values().for_each(crate::banner::Banner::pause);
             return;
         }
         // `None`: the page was not redrawn, so what was on screen still is.
@@ -3387,6 +3395,8 @@ fn loading() -> impl IntoElement {
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::theme::set_density(crate::theme::scale() * window.scale_factor());
+        // A change of focus draws the window again, so this is never out of date.
+        self.away = !window.is_window_active();
         let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
         pictures.update(cx, |p, cx| p.next_frame(window, cx));
         let window_body = gpui::image_cache(pictures).size_full().child(self.render_window(window, cx));
