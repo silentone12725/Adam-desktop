@@ -14,7 +14,7 @@ struct shared_ptr {
 union std_string {
     struct {
         uint8_t mark;
-        char str[0];
+        char str[23]; /* the short form's inline buffer */
     };
     struct {
         size_t cap;

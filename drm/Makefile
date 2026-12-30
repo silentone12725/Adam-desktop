@@ -10,7 +10,10 @@
 
 CC = gcc
 AS = as
-CFLAGS = -Wall -Wextra -Werror -pedantic -std=c11 -fPIC -O2 -g -fno-stack-protector -Wno-format-truncation -Wno-deprecated-declarations -Wno-stringop-truncation
+# Release builds use Ubuntu's gcc, which turns these checks on by itself; turn them on for every build, so a
+# copy that trips them aborts on the developer's machine too.
+FORTIFY = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
+CFLAGS = $(FORTIFY) -Wall -Wextra -Werror -pedantic -std=c11 -fPIC -O2 -g -fno-stack-protector -Wno-format-truncation -Wno-deprecated-declarations -Wno-stringop-truncation
 HYBRIS_CFLAGS = $(CFLAGS) -Wno-pedantic
 LDFLAGS_LIB = -shared -lpthread -lcrypto -lssl -ldl -lm -lstdc++ -Wl,--no-as-needed -lcurl -Wl,--as-needed -Wl,-z,relro,-z,now,-z,noexecstack
 
@@ -97,10 +100,10 @@ TARGET = libdrm_client.so
 # The Android libs themselves are still loaded by embedded_loader.c; the
 # android_dlopen/dlsym API the stubs expect is mapped onto it by android_shim.c.
 NATIVE_DIR = native
-NATIVE_CFLAGS = -O2 -g -fPIC -Wall -Wno-unused-variable -Wno-unused-function \
+NATIVE_CFLAGS = $(FORTIFY) -O2 -g -fPIC -Wall -Wno-unused-variable -Wno-unused-function \
                 -Wno-unused-but-set-variable -Wno-format-truncation -Wno-stringop-overflow \
                 -DMyRelease -D_GNU_SOURCE -DDRM_LIB_BUILD -include sys/time.h -I$(NATIVE_DIR)
-NATIVE_CXXFLAGS = -std=c++17 -O2 -g -fPIC -Wall -fexceptions -D_GNU_SOURCE -DDRM_LIB_BUILD -I$(NATIVE_DIR)
+NATIVE_CXXFLAGS = $(FORTIFY) -std=c++17 -O2 -g -fPIC -Wall -fexceptions -D_GNU_SOURCE -DDRM_LIB_BUILD -I$(NATIVE_DIR)
 NATIVE_C_OBJS = $(NATIVE_DIR)/main.o $(NATIVE_DIR)/hybris_stubs.o \
                 $(NATIVE_DIR)/drm_lib.o $(NATIVE_DIR)/cJSON.o $(NATIVE_DIR)/android_shim.o
 NATIVE_CXX_OBJS = $(NATIVE_DIR)/main_cpp.o $(NATIVE_DIR)/guard_cpp.o

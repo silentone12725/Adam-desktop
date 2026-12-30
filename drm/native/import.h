@@ -17,7 +17,7 @@ struct shared_ptr {
 union std_string {
 	struct {
 		uint8_t mark;
-		char str[0];
+		char str[23]; /* the short form's inline buffer: a zero-size one fails the fortify check on strcpy */
 	};
 	struct {
 		size_t cap;
