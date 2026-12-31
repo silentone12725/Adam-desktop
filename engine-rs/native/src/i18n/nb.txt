@@ -595,3 +595,4 @@
 594|Vis miniatyrer skarpt
 595|Skjul mappe
 596|Fjern mappe
+597|Skrevet av:

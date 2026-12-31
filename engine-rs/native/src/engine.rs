@@ -1357,6 +1357,15 @@ pub fn sign_out_pending() -> bool {
         .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("logout-pending")))
 }
 
+/// Whether the session folder `config.yaml` names is one to use. The Electron app writes `<config>/adam/drm/files` there
+/// in full, so a copied profile still names the folder it was copied from, and using that would write to the original.
+/// A folder chosen by hand, of any other shape, is kept.
+#[cfg_attr(test, allow(dead_code))]
+fn own_session_dir(named: &str, config: &std::path::Path) -> bool {
+    let named = std::path::Path::new(named);
+    !named.ends_with("adam/drm/files") || named.starts_with(config)
+}
+
 /// Where the engine keeps the Apple session.
 pub(crate) fn drm_base_dir() -> String {
     #[cfg(test)]
@@ -1373,7 +1382,7 @@ pub(crate) fn drm_base_dir() -> String {
         std::env::var("ADAM_DRM_FILES")
             .ok()
             .filter(|d| !d.is_empty())
-            .or_else(|| Some(cfg.drm_base_dir.clone()).filter(|d| !d.is_empty()))
+            .or_else(|| Some(cfg.drm_base_dir.clone()).filter(|d| !d.is_empty() && own_session_dir(d, &bad_apple_appdir::config())))
             .unwrap_or_else(|| bad_apple_appdir::config().join("drm/files").to_string_lossy().into_owned())
     }
 }
@@ -1884,6 +1893,16 @@ mod fake_engine_tests {
 /// A song or station that a later request overtook while it was opening must not load over it.
 #[cfg(test)]
 mod overtaken_tests {
+    #[test]
+    fn a_copied_profile_does_not_use_the_folder_it_was_copied_from() {
+        let config = std::path::Path::new("/home/u/test/.config/adam");
+        let own = |named| super::own_session_dir(named, config);
+        assert!(!own("/home/u/.config/adam/drm/files"), "the original's");
+        assert!(own("/home/u/test/.config/adam/drm/files"), "its own");
+        assert!(own("/mnt/secure/apple-session"), "chosen by hand");
+        assert!(own("/home/u/src/adam-repo/drm/files"), "a development checkout");
+    }
+
     use super::*;
     use std::sync::{Arc, Mutex};
 

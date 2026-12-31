@@ -456,7 +456,7 @@ impl App {
                 }
                 // Short, so a frame is shown within a few milliseconds of its time; a paused picture changes only when
                 // it is moved.
-                cx.background_executor().timer(Duration::from_millis(if playing { 8 } else { 33 })).await;
+                cx.background_executor().timer(Duration::from_millis(if playing { 4 } else { 33 })).await;
             }
         })
         .detach();

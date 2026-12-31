@@ -10,6 +10,7 @@ pub mod deviceid;
 pub mod events;
 pub mod identity;
 pub mod manager;
+pub mod notice;
 pub mod session;
 pub mod sessionlock;
 pub mod shim;

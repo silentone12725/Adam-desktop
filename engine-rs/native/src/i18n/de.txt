@@ -595,3 +595,4 @@
 594|Vorschaubilder scharf anzeigen
 595|Ordner ausblenden
 596|Ordner entfernen
+597|Geschrieben von:

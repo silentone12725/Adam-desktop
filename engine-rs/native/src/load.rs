@@ -1761,6 +1761,10 @@ pub struct LyricLine {
     pub start: i64,
     pub end: i64,
     pub words: Vec<Word>,
+    /// Timed as one line, not word by word: it lights all at once.
+    pub whole: bool,
+    /// Who wrote the song, on its last line, where the web player says so.
+    pub writers: Option<String>,
     /// Background vocals, sung under or over the main line.
     pub bg: Vec<Word>,
     /// A second singer: drawn right-aligned.
@@ -1861,7 +1865,6 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
     let mut key: Option<String> = None;
     let mut line: Option<LyricLine> = None;
     let mut stack: Vec<Span> = Vec::new();
-    let mut agent_first: Option<String> = None;
     // The word being built, and whether it belongs to the background vocals.
     let mut word: Word = Vec::new();
     let mut cur: Option<Syllable> = None;
@@ -1927,6 +1930,7 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                 if let Some(mut l) = line.take() {
                     let t = plain.trim();
                     if l.words.is_empty() && !t.is_empty() {
+                        l.whole = true;
                         for w in t.split_whitespace() {
                             l.words.push(vec![Syllable {
                                 start: l.start,
@@ -1956,11 +1960,9 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
         if name == "p" {
             let start = attr(tag, "begin").and_then(ttml_time).unwrap_or(-1);
             let end = attr(tag, "end").and_then(ttml_time).unwrap_or(start);
-            let agent = attr(tag, "ttm:agent").map(str::to_owned);
-            if agent_first.is_none() {
-                agent_first.clone_from(&agent);
-            }
-            let right = agent.is_some() && agent != agent_first;
+            // As the web player: the singer it calls "v1" is on the left, everyone else (a third voice, a group) on
+            // the right, whoever happens to sing first.
+            let right = attr(tag, "ttm:agent").is_some_and(|a| a != "v1");
             key = attr(tag, "itunes:key").map(str::to_owned);
             line = Some(LyricLine {
                 start,
@@ -1987,6 +1989,16 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                 stack.push(Span::Other);
             }
         }
+    }
+    let writers: Vec<String> = x
+        .split("<songwriter>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</songwriter>"))
+        .map(|(name, _)| unescape(name.trim()))
+        .filter(|n| !n.is_empty())
+        .collect();
+    if let Some(last) = out.last_mut().filter(|_| !writers.is_empty()) {
+        last.writers = Some(writers.join(", "));
     }
     out
 }
@@ -2019,11 +2031,25 @@ mod ttml_tests {
     }
 
     #[test]
+    fn everyone_but_the_first_singer_is_on_the_right() {
+        let x = r#"<tt><body><div><p begin="1.0" end="2.0" ttm:agent="v2">b</p><p begin="3.0" end="4.0" ttm:agent="v1">a</p><p begin="5.0" end="6.0" ttm:agent="v3">c</p><p begin="7.0" end="8.0" ttm:agent="v1000">all</p></div></body></tt>"#;
+        assert_eq!(parse_ttml(x).iter().map(|l| l.right).collect::<Vec<_>>(), [true, false, true, true]);
+    }
+
+    #[test]
+    fn the_songwriters_close_the_lyrics() {
+        let x = r#"<tt><head><iTunesMetadata><songwriters><songwriter>A &amp; B</songwriter><songwriter>C</songwriter></songwriters></iTunesMetadata></head><body><div><p begin="1.0" end="2.0">one</p><p begin="3.0" end="4.0">two</p></div></body></tt>"#;
+        let l = parse_ttml(x);
+        assert_eq!((l[0].writers.as_deref(), l[1].writers.as_deref()), (None, Some("A & B, C")));
+    }
+
+    #[test]
     fn line_timed_and_plain() {
         let l =
             parse_ttml(r#"<tt><body><div><p begin="0:12.500" end="0:15.0">One two</p><p>Plain</p></div></body></tt>"#);
         assert_eq!(l[0].start, 12500);
         assert_eq!(l[0].words.len(), 2);
+        assert!(l[0].whole, "timed as a line, so it lights at once");
         assert_eq!(l[1].start, -1);
     }
 }

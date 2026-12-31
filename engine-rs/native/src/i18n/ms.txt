@@ -595,3 +595,4 @@
 594|Nyahkabur Imej Kecil
 595|Sembunyikan Folder
 596|Alih Keluar Folder
+597|Ditulis oleh:

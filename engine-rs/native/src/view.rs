@@ -28,6 +28,7 @@ mod eq_ui;
 mod keys;
 mod mv_local;
 mod names;
+mod lyric_script;
 mod np_background;
 mod now_playing;
 mod gapless;
@@ -42,6 +43,7 @@ pub mod shell;
 mod signin;
 mod signin_sheet;
 mod consent;
+mod device_notice;
 pub(crate) mod steppers;
 mod caption;
 #[cfg(test)]
@@ -329,9 +331,13 @@ pub struct App {
     /// 0 nothing asked, 1 loading, 2 done.
     lyrics_state: u8,
     lyric_scroll: gpui::ScrollHandle,
+    /// When the lyrics were last drawn: the glide to the sung line goes by the time since.
+    lyric_scrolled: std::time::Instant,
     lyric_cur: usize,
     /// The lyrics are still gliding to their place, so the next frame is needed.
     lyric_moving: bool,
+    /// What Apple is asking while music plays, with its buttons.
+    notice: Option<bad_apple_drm::notice::Notice>,
     /// The full-window Now Playing view.
     np: now_playing::NowPlaying,
     /// The pointer is over the player bar's song area (it then shows the times).
@@ -602,6 +608,13 @@ impl App {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(530)).await;
             let alive = this.update(cx, |app, cx| {
+                // A question Apple raised while playing is put up once it is seen, and taken down once it is gone.
+                // Looked for here because this ticker runs on every page, loaded or not.
+                let notice = bad_apple_drm::notice::pending();
+                if notice != app.notice {
+                    app.notice = notice;
+                    cx.notify();
+                }
                 if app.caret_drawn.replace(false) {
                     app.caret_on = !app.caret_on;
                     cx.notify();
@@ -724,8 +737,10 @@ impl App {
             lyrics: Vec::new(),
             lyrics_state: 0,
             lyric_scroll: Default::default(),
+            lyric_scrolled: std::time::Instant::now(),
             lyric_cur: usize::MAX,
             lyric_moving: false,
+            notice: None,
             np: Default::default(),
             bar_hover: false,
             quality: None,
@@ -2386,33 +2401,51 @@ impl App {
         let at = self.rows.get(key).copied().unwrap_or(0.);
         self.rows.insert(key.to_owned(), (at + dx).clamp(-max, 0.));
         cx.notify();
-        // Coasts once no newer event has arrived.
+        true
+    }
+
+    /// Carries a swiped row on once no newer event has arrived.
+    pub(super) fn coast_row(&mut self, key: &str, max: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(speed) = self.row_swipe.as_ref().map(|s| s.speed) else { return };
         let (gen_, key) = (self.row_gen, key.to_owned());
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(50)).await;
-            let (mut speed, mut last) = (speed, std::time::Instant::now());
-            while speed.abs() > 0.3 {
-                cx.background_executor().timer(Duration::from_millis(8)).await;
-                let frames = (last.elapsed().as_secs_f32() * 60.).clamp(0.25, 4.);
-                last = std::time::Instant::now();
-                speed *= 0.95_f32.powf(frames);
-                let going = this.update(cx, |app, cx| {
-                    if app.row_gen != gen_ {
-                        return false;
-                    }
-                    let at = app.rows.get(&key).copied().unwrap_or(0.);
-                    let to = (at + speed * frames).clamp(-max, 0.);
-                    app.rows.insert(key.clone(), to);
-                    cx.notify();
-                    to > -max && to < 0.
-                });
-                if !going.unwrap_or(false) {
-                    return;
-                }
-            }
+            let _ = this.update_in(cx, |app, window, cx| {
+                app.coast_on_frame(key, gen_, speed, max, std::time::Instant::now(), window, cx);
+            });
         })
         .detach();
-        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn coast_on_frame(
+        &mut self,
+        key: String,
+        gen_: u64,
+        speed: f32,
+        max: f32,
+        last: std::time::Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if speed.abs() <= 0.3 || self.row_gen != gen_ {
+            return;
+        }
+        cx.on_next_frame(window, move |app, window, cx| {
+            if app.row_gen != gen_ {
+                return;
+            }
+            // The speed is per sixtieth of a second, whatever the display's rate.
+            let frames = (last.elapsed().as_secs_f32() * 60.).clamp(0.05, 4.);
+            let speed = speed * 0.95_f32.powf(frames);
+            let at = app.rows.get(&key).copied().unwrap_or(0.);
+            let to = (at + speed * frames).clamp(-max, 0.);
+            app.rows.insert(key.clone(), to);
+            cx.notify();
+            if to > -max && to < 0. {
+                app.coast_on_frame(key, gen_, speed, max, std::time::Instant::now(), window, cx);
+            }
+        });
     }
 
     /// Asks Apple for the profile name and shows it in the account chip; "Account" stays until it arrives.

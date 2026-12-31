@@ -595,3 +595,4 @@
 594|Poista pienoiskuvien sumennus
 595|Piilota kansio
 596|Poista kansio
+597|Tekijät:

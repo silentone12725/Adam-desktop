@@ -94,7 +94,7 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     // Coming from the Electron app: its saved choices, and its way of starting at login, are taken over.
-    migrate::run();
+    migrate::run_without_holding_up(std::time::Duration::from_secs(3));
     web_signin::clean_up();
     autostart::take_over();
     // Apple's libraries are fetched as the app opens, not when lossless is first asked for.

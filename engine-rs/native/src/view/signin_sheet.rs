@@ -47,9 +47,12 @@ fn spinner() -> impl IntoElement {
 }
 
 fn button(id: &'static str, label: String, primary: bool, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
+    push_button(div().id(id).debug_selector(move || id.into()), label, primary, enabled)
+}
+
+/// The sheet's push button, shared with the other sheets: the coloured one is what Return presses.
+pub(super) fn push_button(el: Stateful<Div>, label: String, primary: bool, enabled: bool) -> Stateful<Div> {
+    el
         .min_w(px(76.))
         .h(px(24.))
         .px(px(12.))

@@ -7,6 +7,7 @@
 //! Neither file is changed. A choice already made in this app is never overwritten.
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -16,13 +17,40 @@ const STORE_DONE: &str = "imported_electron_store";
 /// Also set by a sign-out, so that the earlier app's cookies cannot sign the user back in.
 pub const WEB_DONE: &str = "imported_electron_web_session";
 
-pub fn run() {
+/// Runs the import, waiting at most `wait` for it: a keyring may put up a question of its own, and the window must not
+/// wait on the answer. Left running, the import still applies what it finds once it gets one.
+pub fn run_without_holding_up(wait: Duration) {
+    if !within(wait, run) {
+        log::warn!("still importing the earlier app's settings (a keyring may be waiting for an answer); opening without them");
+    }
+}
+
+/// Runs `job` on its own thread; false when it had not finished after `wait`.
+fn within(wait: Duration, job: impl FnOnce() + Send + 'static) -> bool {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        job();
+        let _ = done.send(());
+    });
+    finished.recv_timeout(wait).is_ok()
+}
+
+fn run() {
     let dir = bad_apple_appdir::config();
+    // The plain file first: it needs no keyring, so it is in place before the window even when the rest is waiting.
+    if !crate::prefs::get_bool(PREFS_DONE, false) {
+        let file = dir.join("electron-prefs.json");
+        if let Some(old) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            apply(from_prefs(&old));
+            crate::prefs::set(PREFS_DONE, true.into());
+        }
+    }
     if !crate::prefs::get_bool(WEB_DONE, false) {
         match web_session(&dir.join("electron-session")) {
             Web::Found(token, storefront) => {
                 // A lossless session, where there is one, is the better sign-in and stays the only one.
-                if !crate::load::signed_in() {
+                // Looked at again after the keyring: the user may have signed in, or out, while it was asking.
+                if !crate::load::signed_in() && !crate::prefs::get_bool(WEB_DONE, false) {
                     if let Err(e) = crate::load::save_web_session(&token, &storefront) {
                         log::warn!("the earlier app's sign-in was not saved: {e}");
                     }
@@ -32,13 +60,6 @@ pub fn run() {
             Web::SignedOut => crate::prefs::set(WEB_DONE, true.into()),
             Web::Unreadable => log::warn!("the earlier app's sign-in could not be read; trying again next start"),
             Web::NoApp => {}
-        }
-    }
-    if !crate::prefs::get_bool(PREFS_DONE, false) {
-        let file = dir.join("electron-prefs.json");
-        if let Some(old) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-            apply(from_prefs(&old));
-            crate::prefs::set(PREFS_DONE, true.into());
         }
     }
     if !crate::prefs::get_bool(STORE_DONE, false) {
@@ -257,6 +278,7 @@ fn open_store(raw: &[u8], dir: &Path) -> Option<Map<String, Value>> {
 #[cfg(not(windows))]
 mod safe_storage {
     use std::path::Path;
+    use std::sync::OnceLock;
 
     use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     use sha1::{Digest, Sha1};
@@ -266,12 +288,13 @@ mod safe_storage {
     /// `v10` uses a password built into Chromium, `v11` one kept in the desktop keyring.
     pub fn open<T>(raw: &[u8], _dir: &Path, parse: &Parse<T>) -> Option<T> {
         let (tag, data) = raw.split_at_checked(3)?;
-        let passwords = match tag {
-            b"v10" => vec!["peanuts".to_owned()],
-            b"v11" => keyring(),
-            _ => return None,
-        };
-        passwords.iter().find_map(|p| parse(&decrypt(data, p)?))
+        let with = |passwords: &[String]| passwords.iter().find_map(|p| parse(&decrypt(data, p)?));
+        match tag {
+            b"v10" => with(&["peanuts".to_owned()]),
+            // KWallet only when nothing from the Secret Service opens it: asking there can put up a dialog.
+            b"v11" => with(from_secret_service()).or_else(|| with(from_kwallet())),
+            _ => None,
+        }
     }
 
     pub(super) fn key(password: &str) -> [u8; 16] {
@@ -296,12 +319,46 @@ mod safe_storage {
             .ok()
     }
 
-    /// The passwords Electron may have stored for this app, from the Secret Service and from KWallet.
-    fn keyring() -> Vec<String> {
-        let Ok(bus) = zbus::blocking::Connection::session() else { return Vec::new() };
-        let mut found = secret_service(&bus).unwrap_or_default();
-        found.extend(kwallet(&bus).unwrap_or_default());
-        found
+    /// The passwords Electron may have stored for this app. Each store is asked once a run, so a cancelled question
+    /// is not put again for the next value.
+    fn from_secret_service() -> &'static [String] {
+        static FOUND: OnceLock<Vec<String>> = OnceLock::new();
+        FOUND.get_or_init(|| {
+            log::info!("asking the keyring for the earlier app's key");
+            let Ok(bus) = zbus::blocking::Connection::session() else { return Vec::new() };
+            secret_service(&bus).unwrap_or_default()
+        })
+    }
+
+    fn from_kwallet() -> &'static [String] {
+        static FOUND: OnceLock<Vec<String>> = OnceLock::new();
+        FOUND.get_or_init(|| {
+            let Ok(bus) = zbus::blocking::Connection::session() else { return Vec::new() };
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            let wallets = wallets(&desktop, |name| running(&bus, name));
+            if wallets.is_empty() {
+                return Vec::new();
+            }
+            log::info!("asking KWallet for the earlier app's key");
+            kwallet(&bus, &wallets).unwrap_or_default()
+        })
+    }
+
+    const WALLETS: [(&str, &str); 2] =
+        [("org.kde.kwalletd6", "/modules/kwalletd6"), ("org.kde.kwalletd5", "/modules/kwalletd5")];
+
+    /// The wallets worth asking: on KDE either may be started; elsewhere only one that is already running, as starting
+    /// it opens its set-up wizard.
+    pub(super) fn wallets(desktop: &str, running: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+        let kde = desktop.split(':').any(|d| d.eq_ignore_ascii_case("kde"));
+        WALLETS.into_iter().filter(|(name, _)| kde || running(name)).collect()
+    }
+
+    fn running(bus: &zbus::blocking::Connection, name: &str) -> bool {
+        bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"),
+            "NameHasOwner", &(name,))
+            .and_then(|r| r.body().deserialize::<bool>())
+            .unwrap_or(false)
     }
 
     const APPS: [&str; 4] = ["Adam", "adam", "Chromium", "chrome"];
@@ -325,12 +382,16 @@ mod safe_storage {
         Ok(out)
     }
 
-    fn kwallet(bus: &zbus::blocking::Connection) -> zbus::Result<Vec<String>> {
+    fn kwallet(bus: &zbus::blocking::Connection, wallets: &[(&str, &str)]) -> zbus::Result<Vec<String>> {
         let mut out = Vec::new();
-        for (name, path) in [("org.kde.kwalletd6", "/modules/kwalletd6"), ("org.kde.kwalletd5", "/modules/kwalletd5")] {
+        for &(name, path) in wallets {
             let Ok(w) = zbus::blocking::Proxy::new(bus, name, path, "org.kde.KWallet") else { continue };
             let Ok(wallet) = w.call::<_, _, String>("networkWallet", &()) else { continue };
             let handle: i32 = w.call("open", &(wallet, 0i64, "Adam"))?;
+            // Cancelled or refused: that is the answer.
+            if handle < 0 {
+                break;
+            }
             for app in ["Adam", "adam", "Chromium"] {
                 let folder = format!("{app} Keys");
                 let entry = format!("{app} Safe Storage");
@@ -460,6 +521,31 @@ mod tests {
         let old = open_store(&raw, Path::new("/nowhere")).expect("opened");
         assert_eq!(old["lb_token"], json!("t"));
         assert!(open_store(b"v10not a cipher text", Path::new("/nowhere")).is_none());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn kwallet_is_not_started_outside_kde() {
+        fn names(v: Vec<(&'static str, &str)>) -> Vec<&'static str> {
+            v.into_iter().map(|w| w.0).collect()
+        }
+        assert!(safe_storage::wallets("ubuntu:GNOME", |_| false).is_empty());
+        assert_eq!(names(safe_storage::wallets("GNOME", |n| n.ends_with('5'))), ["org.kde.kwalletd5"]);
+        assert_eq!(safe_storage::wallets("KDE", |_| false).len(), 2);
+    }
+
+    #[test]
+    fn an_import_that_waits_on_a_question_does_not_hold_the_window() {
+        let (answer, asked) = std::sync::mpsc::channel::<()>();
+        let (done, finished) = std::sync::mpsc::channel();
+        let held = move || {
+            let _ = asked.recv();
+            let _ = done.send(());
+        };
+        assert!(!within(Duration::from_millis(20), held));
+        answer.send(()).unwrap();
+        finished.recv_timeout(Duration::from_secs(5)).expect("it carries on and finishes");
+        assert!(within(Duration::from_secs(5), || {}));
     }
 
     #[test]

@@ -595,3 +595,4 @@ Blur Thumbnails
 Unblur Thumbnails
 Hide Folder
 Remove Folder
+Written by:

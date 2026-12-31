@@ -404,10 +404,17 @@ impl AdamplayBackend {
     }
 }
 
+/// How long a question raised during playback stays up before the library takes its first button.
+const NOTICE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// `answerChallenge`: called (through the library's auth callback) when Apple's sign-in needs input. For a verification
 /// code it raises a two-factor challenge and blocks until the user submits it; for a `dialog_choice:` prefix it surfaces
 /// the options and returns the chosen button index. `None` (an empty reply) when nothing was entered.
 fn answer_challenge(auth: &AuthShared, kind: &str) -> Option<String> {
+    // A question during playback, not part of any sign-in.
+    if let Some(text) = kind.strip_prefix("notice:") {
+        return crate::notice::ask(text, NOTICE_TIMEOUT).map(|i| i.to_string());
+    }
     let Some(src) = lock(&auth.source).clone() else {
         eprintln!("[drm] Apple asked for auth input ({kind}) but no sign-in form is connected");
         return None;

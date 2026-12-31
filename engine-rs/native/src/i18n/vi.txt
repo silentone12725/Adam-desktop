@@ -595,3 +595,4 @@
 594|Bỏ làm mờ hình thu nhỏ
 595|Ẩn thư mục
 596|Xóa thư mục
+597|Sáng tác:

@@ -26,8 +26,15 @@ pub(super) struct NowPlaying {
     base: Option<Rgba>,
     art: Option<Arc<Art>>,
     frame: Option<Arc<RenderImage>>,
+    /// The picture before `frame`, which `frame` fades in over: the background is computed thirty times a second,
+    /// and the graphics processor blends the steps at whatever rate the display runs.
+    prev: Option<Arc<RenderImage>>,
+    /// When `frame` arrived, and how long after the one before.
+    turned: Option<(Instant, f32)>,
     /// Pictures replaced, still to be dropped from the window.
     retired: Vec<Arc<RenderImage>>,
+    /// The last song's colours, dissolving into this one's, and since when.
+    was: Option<(Arc<Art>, Instant)>,
     /// A picture is being drawn; what the last one was drawn for, and when.
     drawing: bool,
     drawn: Option<(Instant, u32, u32)>,
@@ -118,7 +125,8 @@ impl App {
                 app.np.cover = cover;
                 if let Some((base, art)) = back {
                     app.np.base = Some(base);
-                    app.np.art = Some(art);
+                    let still = crate::prefs::get_bool("reduce_motion", false);
+                    app.np.was = app.np.art.replace(art).filter(|_| !still).map(|old| (old, Instant::now()));
                     app.np.drawn = None;
                 }
                 cx.notify();
@@ -134,18 +142,43 @@ impl App {
         let fresh = self
             .np
             .drawn
-            .is_some_and(|(at, dw, dh)| (dw, dh) == shape && (still || at.elapsed().as_millis() < 33));
+            .is_some_and(|(at, dw, dh)| (dw, dh) == shape && (still || at.elapsed().as_millis() < 30));
         if self.np.drawing || fresh {
             return;
         }
         self.np.drawing = true;
+        let asked = Instant::now();
+        // The web player takes 50 of its 30-a-second steps to change from one cover to the next.
+        const CHANGE: f32 = 50. / 30.;
+        let was = self
+            .np
+            .was
+            .take()
+            .filter(|(_, since)| since.elapsed().as_secs_f32() < CHANGE);
+        self.np.was.clone_from(&was);
         cx.spawn(async move |this, cx| {
-            let picture = cx.background_executor().spawn(async move { art.draw(t, w, h) }).await;
+            let picture = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut picture = art.draw(t, w, h);
+                    if let Some((old, since)) = was {
+                        let share = (since.elapsed().as_secs_f32() / CHANGE).min(1.);
+                        let old = old.draw(t, w, h);
+                        for (new, old) in picture.iter_mut().zip(old.iter()) {
+                            *new = (f32::from(*old) + (f32::from(*new) - f32::from(*old)) * share).round() as u8;
+                        }
+                    }
+                    picture
+                })
+                .await;
             let _ = this.update(cx, |app, cx| {
                 app.np.drawing = false;
-                app.np.drawn = Some((Instant::now(), shape.0, shape.1));
+                app.np.drawn = Some((asked, shape.0, shape.1));
                 let new = Arc::new(RenderImage::new(vec![image::Frame::new(picture)]));
-                app.np.retired.extend(app.np.frame.replace(new));
+                let step = app.np.turned.map_or(0.033, |(at, _)| at.elapsed().as_secs_f32().clamp(0.01, 0.1));
+                app.np.turned = Some((Instant::now(), step));
+                app.np.retired.extend(app.np.prev.take());
+                app.np.prev = app.np.frame.replace(new);
                 cx.notify();
             });
         })
@@ -452,16 +485,16 @@ impl App {
         for old in self.np.retired.drain(..) {
             let _ = window.drop_image(old);
         }
-        if let Some(frame) = self.np.frame.clone() {
-            root = root.child(
-                img(ImageSource::Render(frame))
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(px(w))
-                    .h(px(h))
-                    .object_fit(ObjectFit::Fill),
-            );
+        let share = self.np.turned.filter(|_| !still).map_or(1., |(at, step)| (at.elapsed().as_secs_f32() / step).min(1.));
+        let under = self.np.prev.clone().filter(|_| share < 1.);
+        for (picture, shown) in [(under, 1.), (self.np.frame.clone(), share)] {
+            if let Some(picture) = picture {
+                root = root.child(
+                    div().absolute().top_0().left_0().w(px(w)).h(px(h)).opacity(shown).child(
+                        img(ImageSource::Render(picture)).w(px(w)).h(px(h)).object_fit(ObjectFit::Fill),
+                    ),
+                );
+            }
         }
 
         // The cover: large and centred on its own, or in the left half beside the lyrics.
@@ -489,13 +522,15 @@ impl App {
                     .map(|p| img(p).size(px(art)).rounded(px(12.)).object_fit(ObjectFit::Cover)),
             );
         let controls = self.now_controls(art.max(300.), cx);
+        // The web player splits the window in half; a narrow one gives the controls the room they need first.
+        let column = (w * 0.5).max(art.max(300.) + 24.);
         root = root.child(
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left_0()
-                .w(px(if lyrics_on { w * 0.55 } else { w }))
+                .w(px(if lyrics_on { column } else { w }))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -509,9 +544,9 @@ impl App {
             self.lyrics.iter().any(|l| l.pronunciation.is_some()),
         );
         if lyrics_on {
-            let view_h = h - 130.;
+            let view_h = h * 0.8;
             let look = LyricLook {
-                size: (h * 0.052).min(w * 0.03).clamp(22., 50.),
+                size: (h * 0.056).min(w * 0.028).clamp(22., 50.),
                 anchor: 0.34,
                 pad_top: view_h * 0.34,
                 pad_bottom: view_h * 0.7,
@@ -531,10 +566,11 @@ impl App {
             root = root.child(
                 div()
                     .absolute()
-                    .top(px(60.))
-                    .bottom(px(70.))
-                    .left(relative(0.55))
-                    .right(relative(0.04))
+                    // Where the web player has them: the right half, a tenth clear above and below.
+                    .top(px(h * 0.1))
+                    .bottom(px(h * 0.1))
+                    .left(px(column))
+                    .right(relative(if w < 900. { 0.04 } else { 0.12 }))
                     .overflow_hidden()
                     .child(body),
             );

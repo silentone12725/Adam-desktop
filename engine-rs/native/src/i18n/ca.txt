@@ -595,3 +595,4 @@
 594|No difuminis les miniatures
 595|Oculta la carpeta
 596|Elimina la carpeta
+597|Escrita per:

@@ -595,3 +595,4 @@
 594|No difuminar miniaturas
 595|Ocultar carpeta
 596|Eliminar carpeta
+597|Compuesta por:

@@ -595,3 +595,4 @@
 594|Non sfocare miniature
 595|Nascondi cartella
 596|Rimuovi cartella
+597|Scritta da:

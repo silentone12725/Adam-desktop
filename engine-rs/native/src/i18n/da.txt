@@ -595,3 +595,4 @@
 594|Fjern slør fra miniaturer
 595|Skjul mappe
 596|Fjern mappe
+597|Skrevet af:

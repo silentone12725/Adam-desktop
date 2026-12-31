@@ -595,3 +595,4 @@
 594|Usuń rozmycie miniatur
 595|Ukryj folder
 596|Usuń folder
+597|Autorzy:

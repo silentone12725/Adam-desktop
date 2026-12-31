@@ -908,3 +908,49 @@ fn pictures_arriving_after_a_page_is_left_still_reach_its_kept_copy(cx: &mut Tes
         assert!(a.pages[0].2.art.contains_key("u"));
     });
 }
+
+#[gpui::test]
+fn apples_question_is_put_up_with_its_buttons_and_a_press_takes_it_down(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let asking = std::thread::spawn(|| {
+        bad_apple_drm::notice::ask(
+            "More than one device is trying to play music.\nPlaying here stops the other one.\nCancel\nPlay Here",
+            std::time::Duration::from_secs(30),
+        )
+    });
+    while bad_apple_drm::notice::pending().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // The app finds it by itself, whatever page is up.
+    cx.executor().advance_clock(std::time::Duration::from_millis(600));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("notice-button-0").is_some());
+    let second = cx.debug_bounds("notice-button-1").expect("both buttons");
+    cx.simulate_click(second.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(app.update(cx, |a, _| a.notice.is_none()));
+    assert_eq!(asking.join().unwrap(), Some(1), "Apple's library gets the button pressed");
+}
+
+#[gpui::test]
+fn apples_question_takes_return_and_escape_as_a_mac_alert_does(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, window, cx| {
+        window.focus(&a.shell, cx);
+        cx.notify();
+    });
+    for (key, pressed) in [("enter", 1), ("escape", 0)] {
+        app.update(cx, |a, cx| {
+            a.notice = Some(bad_apple_drm::notice::Notice {
+                id: 0,
+                title: "Title".into(),
+                message: String::new(),
+                buttons: vec!["Cancel".into(), "Play Here".into()],
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes(key);
+        assert!(app.update(cx, |a, _| a.notice.is_none()), "{key} presses button {pressed}");
+    }
+}

@@ -595,3 +595,4 @@
 594|Anulează estomparea miniaturilor
 595|Ascunde dosarul
 596|Elimină dosarul
+597|Compus de:

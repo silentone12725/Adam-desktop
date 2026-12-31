@@ -595,3 +595,4 @@
 594|Zrušit rozmazání miniatur
 595|Skrýt složku
 596|Odebrat složku
+597|Autoři:

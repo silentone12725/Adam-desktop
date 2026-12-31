@@ -595,3 +595,4 @@
 594|Ukloni zamućenje minijatura
 595|Sakrij mapu
 596|Ukloni mapu
+597|Autori:

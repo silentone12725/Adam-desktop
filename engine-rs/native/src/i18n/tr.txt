@@ -595,3 +595,4 @@
 594|Küçük Resim Bulanıklığını Kaldır
 595|Klasörü Gizle
 596|Klasörü Kaldır
+597|Yazan:

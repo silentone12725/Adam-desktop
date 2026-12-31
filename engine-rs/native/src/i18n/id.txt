@@ -595,3 +595,4 @@
 594|Batalkan Buram Gambar Mini
 595|Sembunyikan Folder
 596|Hapus Folder
+597|Ditulis oleh:

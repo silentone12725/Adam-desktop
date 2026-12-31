@@ -754,6 +754,7 @@ impl DrmManager {
         // A sign-in blocked on a verification code holds the backend until its challenge ends, and stopping waits for
         // that: end the challenge first, or shutting down hangs until the code times out.
         self.auth.abort();
+        crate::notice::dismiss();
         if self.restart_pending.load(Ordering::SeqCst) {
             // A sign-out is waiting for this process to end, possibly because a start is stuck in native code holding the
             // backend: stopping could hang, and the next process completes the sign-out anyway.

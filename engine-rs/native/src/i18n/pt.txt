@@ -595,3 +595,4 @@
 594|Não Desfocar Miniaturas
 595|Ocultar Pasta
 596|Remover Pasta
+597|Composta por:

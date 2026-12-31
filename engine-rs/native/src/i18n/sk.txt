@@ -595,3 +595,4 @@
 594|Zrušiť rozmazanie miniatúr
 595|Skryť priečinok
 596|Odstrániť priečinok
+597|Autori:

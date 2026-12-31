@@ -595,3 +595,4 @@
 594|Bélyegképek elmosásának megszüntetése
 595|Mappa elrejtése
 596|Mappa eltávolítása
+597|Szerzők:

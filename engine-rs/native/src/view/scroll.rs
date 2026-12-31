@@ -182,7 +182,7 @@ impl App {
         self.glide = None;
     }
 
-    fn wheel(&mut self, key: &'static str, handle: &ScrollHandle, e: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+    fn wheel(&mut self, key: &'static str, handle: &ScrollHandle, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         let max = f32::from(handle.max_offset().y);
         let jumped = f32::from(e.delta.pixel_delta(window.line_height()).y);
@@ -246,21 +246,19 @@ impl App {
         cx.notify();
         if !self.gliding {
             self.gliding = true;
-            cx.spawn(async move |this, cx| {
-                let mut last = Instant::now();
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(8)).await;
-                    let now = Instant::now();
-                    let dt = (now - last).as_secs_f32().clamp(0.008, 0.05);
-                    last = now;
-                    let go = this.update(cx, |app, cx| app.glide_step(now, dt, cx)).unwrap_or(false);
-                    if !go {
-                        return;
-                    }
-                }
-            })
-            .detach();
+            self.glide_on_frame(Instant::now(), window, cx);
         }
+    }
+
+    /// One step of the glide for each frame the display shows, so it is as smooth as the screen is fast.
+    fn glide_on_frame(&mut self, last: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_next_frame(window, move |app, window, cx| {
+            let now = Instant::now();
+            let dt = (now - last).as_secs_f32().clamp(0.001, 0.05);
+            if app.glide_step(now, dt, cx) {
+                app.glide_on_frame(now, window, cx);
+            }
+        });
     }
 
     /// Moves the gliding list on by `dt`; false once it is at rest.

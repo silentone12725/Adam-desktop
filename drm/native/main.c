@@ -240,6 +240,31 @@ static void __attribute__((sysv_abi)) dialogHandler(int64_t j, struct shared_ptr
             std_string_data(_ZNK17storeservicescore14ProtocolButton5titleEv(picked->obj)));
         _ZN17storeservicescore22ProtocolDialogResponse17setSelectedButtonERKNSt6__ndk110shared_ptrINS_14ProtocolButtonEEE(
             diagResp.obj, picked);
+    } else if (g_drm_auth_cb && btn_count >= 2 && title && *title) {
+        /* A choice outside sign-in ("More than one device is trying to play music."): the host shows Apple's own words
+         * and buttons. Selecting a button makes the library run the action Apple attached to it. A host that does not
+         * answer (one that does not know this request, or nobody there) leaves the first button, as before. */
+        char ask[1024];
+        size_t pos = 0;
+        const char *parts[2] = {title, dialog_text ? dialog_text : ""};
+        pos += (size_t)snprintf(ask, sizeof(ask), "notice:");
+        for (int k = 0; k < 2 && pos < sizeof(ask); k++) {
+            size_t from = pos;
+            pos += (size_t)snprintf(ask + pos, sizeof(ask) - pos, "%s\n", parts[k]);
+            /* One line each: the newline ends the field. */
+            for (size_t i = from; i + 1 < pos && i < sizeof(ask) - 1; i++)
+                if (ask[i] == '\n') ask[i] = ' ';
+        }
+        for (struct shared_ptr *b = butVec->begin; b != butVec->end && pos < sizeof(ask); ++b) {
+            const char *bt = std_string_data(_ZNK17storeservicescore14ProtocolButton5titleEv(b->obj));
+            fprintf(stderr, "[.] dialogHandler: button '%s'\n", bt ? bt : "");
+            pos += (size_t)snprintf(ask + pos, sizeof(ask) - pos, "%s\n", bt ? bt : "");
+        }
+        char choice[8] = {0};
+        g_drm_auth_cb(ask, choice, sizeof(choice), g_drm_auth_ud);
+        if (choice[0] >= '0' && choice[0] <= '9' && choice[0] - '0' < btn_count) chosen_idx = choice[0] - '0';
+        _ZN17storeservicescore22ProtocolDialogResponse17setSelectedButtonERKNSt6__ndk110shared_ptrINS_14ProtocolButtonEEE(
+            diagResp.obj, (struct shared_ptr *)butVec->begin + chosen_idx);
     } else {
         // Auto-dismiss: select the first button ("Not Now" for concurrent-stream dialogs, etc.).
         // Without a selected button handleProtocolDialogResponse dereferences NULL → SIGSEGV.
