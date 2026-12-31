@@ -406,10 +406,20 @@ fn an_artist_header_takes_the_wide_banner_and_otherwise_the_portrait() {
     let hero = |p: Page| p.sections[0].items[0].hero_artwork.clone().unwrap().url;
     let logo = serde_json::json!({"url":"logo","width":4320,"height":1080});
     let banner = serde_json::json!({"url":"banner","width":4320,"height":1080});
-    assert_eq!(hero(page(serde_json::json!({"subscriptionHero": logo, "bannerUber": banner}))), "banner");
+    assert_eq!(
+        hero(page(
+            serde_json::json!({"subscriptionHero": logo, "bannerUber": banner})
+        )),
+        "banner"
+    );
     assert_eq!(hero(page(serde_json::json!({"subscriptionHero": logo}))), "portrait");
     let full = serde_json::json!({"url":"full","width":4320,"height":2160});
-    assert_eq!(hero(page(serde_json::json!({"bannerUber": banner, "centeredFullscreenBackground": full}))), "full");
+    assert_eq!(
+        hero(page(
+            serde_json::json!({"bannerUber": banner, "centeredFullscreenBackground": full})
+        )),
+        "full"
+    );
 }
 
 #[test]

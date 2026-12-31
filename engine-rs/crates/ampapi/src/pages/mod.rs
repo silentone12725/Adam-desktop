@@ -207,11 +207,17 @@ impl<'a> Resources<'a> {
 }
 
 /// The names Apple gives a wide loop: albums and shelves one way, artists another.
-const MOTION_WIDE: [&str; 3] = ["motionWideVideo21x9", "motionArtistWide16x9", "motionArtistFullscreen16x9"];
+const MOTION_WIDE: [&str; 3] = [
+    "motionWideVideo21x9",
+    "motionArtistWide16x9",
+    "motionArtistFullscreen16x9",
+];
 
 /// "2026-12-27" as "27 Dec 2026".
 fn day(date: &str) -> Option<String> {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let mut parts = date.split('-').map(|p| p.parse::<usize>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
     Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
@@ -302,8 +308,8 @@ fn item(res: &Value) -> Option<Item> {
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let motion_wide = MOTION_WIDE
-    .iter()
-    .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
+        .iter()
+        .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
@@ -820,7 +826,10 @@ fn dress(h: &mut Item, d: &Value) {
                 .iter()
                 .find_map(|k| owned(&r["attributes"], &["editorialVideo", k, "previewFrame", "bgColor"]))
         })
-        .or_else(|| both.iter().find_map(|r| owned(&r["attributes"], &["artwork", "bgColor"])));
+        .or_else(|| {
+            both.iter()
+                .find_map(|r| owned(&r["attributes"], &["artwork", "bgColor"]))
+        });
     if let (Some(a), Some(c)) = (h.artwork.as_mut(), colour) {
         a.bg_color = Some(c);
     }
@@ -937,7 +946,12 @@ pub fn artist_page(body: &Value) -> Page {
         }
         if !items.is_empty() {
             let title = owned(&d["views"][view], &["attributes", "title"]).filter(|_| view == "featured-release");
-            sections.push(section(view, kind, Some(title.unwrap_or_else(|| title_of.to_owned())), items));
+            sections.push(section(
+                view,
+                kind,
+                Some(title.unwrap_or_else(|| title_of.to_owned())),
+                items,
+            ));
         }
     }
     Page::new("artist", &name, sections)
