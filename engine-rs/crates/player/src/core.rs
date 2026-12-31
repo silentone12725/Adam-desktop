@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use bad_apple_sink::{Negotiated, StreamFormat};
+use bad_apple_sink::{AudioOutputSink, Negotiated, StreamFormat};
 
 use crate::source::{AbortFn, PcmSource};
 use crate::state::{PlayerError, PlayerEvent, PlayerState};
@@ -73,6 +73,8 @@ pub(crate) enum SinkCmd {
     /// Flush and close the device. `settle` is the state to end in (`Stopped` for a stop; `None` after a failure, whose
     /// state is already set).
     Teardown { settle: Option<PlayerState> },
+    /// Close the device and use this output from now on; an `Open` follows.
+    Replace(Box<dyn AudioOutputSink>),
 }
 
 /// A stretch of the device's timeline that belongs to one track: frames written from `start_written` on are track frames

@@ -51,8 +51,8 @@ enum Act {
     Idle,
 }
 
-pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frames: usize) {
-    let events: Option<Receiver<DeviceEvent>> = sink.events();
+pub(crate) fn run(sh: Arc<Shared>, mut sink: Box<dyn AudioOutputSink>, period_frames: usize) {
+    let mut events: Option<Receiver<DeviceEvent>> = sink.events();
     let mut open: Option<Open> = None;
     let mut sink_paused = false;
     let mut scratch: Vec<i32> = Vec::new();
@@ -189,6 +189,20 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                     }
                 }
                 sh.cv.notify_all();
+            }
+            Act::Cmd(SinkCmd::Replace(next)) => {
+                if open.is_some() {
+                    sink.flush();
+                    sink.close();
+                    open = None;
+                    sink_paused = false;
+                }
+                sink = next;
+                events = sink.events();
+                let mut g = sh.lock();
+                g.delay = 0;
+                g.negotiated = None;
+                g.mono_duplicated = false;
             }
             Act::Cmd(SinkCmd::Teardown { settle }) => {
                 if open.is_some() {

@@ -75,7 +75,7 @@ impl Player {
             let sh = sh.clone();
             std::thread::Builder::new()
                 .name("adam-sink".into())
-                .spawn(move || crate::sinkthread::run(sh, sink, period))
+                .spawn(move || crate::sinkthread::run(sh, Box::new(sink), period))
                 .expect("spawn")
         };
         Player {
@@ -314,6 +314,42 @@ impl Player {
         g.sink_cmds.push_back(SinkCmd::Open { epoch, fmt });
         self.sh.cv.notify_all();
         Ok(())
+    }
+
+    /// Moves what is playing to another output, keeping the track, the position, a pause and what is queued. Returns once
+    /// the new device is open or has refused (the state is then `Failed(reason)`). Needs a source that can seek.
+    pub fn set_sink(&self, sink: Box<dyn AudioOutputSink>) -> Result<(), PlayerError> {
+        let mut g = self.sh.lock();
+        if !matches!(
+            g.state,
+            PlayerState::Playing | PlayerState::Paused | PlayerState::Opening
+        ) {
+            return Err(PlayerError::NotPlaying);
+        }
+        let fmt = g.heard_fmt.ok_or(PlayerError::NotPlaying)?;
+        let (ordinal, frame) = g.position();
+        let epoch = g.bump();
+        g.base_hint = (ordinal, frame);
+        g.open_result = None;
+        g.set_state(PlayerState::Opening);
+        g.dec_cmds.push_back(DecCmd::Seek { ordinal, frame });
+        g.sink_cmds.push_back(SinkCmd::Replace(sink));
+        g.sink_cmds.push_back(SinkCmd::Open { epoch, fmt });
+        self.sh.cv.notify_all();
+        loop {
+            if g.shutdown {
+                return Err(PlayerError::Shutdown);
+            }
+            if let Some(r) = g.open_result.take() {
+                return r.map(|_| ());
+            }
+            match &g.state {
+                PlayerState::Failed(r) => return Err(PlayerError::Source(r.clone())),
+                PlayerState::Stopped => return Err(PlayerError::NotPlaying),
+                _ => {}
+            }
+            g = self.sh.wait(g);
+        }
     }
 
     /// Stops: aborts every source (unblocking a stalled read), drops the queue, flushes and closes the device. Returns

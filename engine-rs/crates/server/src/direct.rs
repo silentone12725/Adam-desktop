@@ -435,14 +435,64 @@ impl Direct {
     /// Chooses the output device (`None`: the system's default) and whether lossless takes it exclusively (bit-perfect) or
     /// goes through the system mixer. The track playing is not interrupted; the next one opens the new choice.
     pub fn set_output(&self, device: Option<String>, exclusive: bool) {
-        *self.choice.lock().unwrap_or_else(|e| e.into_inner()) = OutputChoice {
-            device: device.clone(),
-            exclusive,
+        let changed = {
+            let mut c = self.choice.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = c.device != device || c.exclusive != exclusive;
+            *c = OutputChoice {
+                device: device.clone(),
+                exclusive,
+            };
+            changed
         };
         if let Some(f) = &self.factory {
             f.configure(device, exclusive);
         }
-        self.out_ver.fetch_add(1, Ordering::SeqCst);
+        // Every audio setting passes through here: only another output moves the sound.
+        if changed {
+            self.out_ver.fetch_add(1, Ordering::SeqCst);
+            self.move_playing();
+        }
+    }
+
+    /// Takes the track playing to the output now chosen. A live stream cannot be read again from a position: it, and
+    /// anything that could not be moved, changes with the next load.
+    fn move_playing(&self) {
+        let _building = self.build.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(factory) = self.factory.as_ref() else { return };
+        let (player, shared) = {
+            let g = self.lock();
+            let Some(p) = g
+                .player
+                .clone()
+                .filter(|_| g.owner.is_some() && !g.ended && g.length_ms > 0)
+            else {
+                return;
+            };
+            let shared = g.shared.as_ref().is_some_and(|s| Arc::ptr_eq(s, &p));
+            (p, shared)
+        };
+        let sink = if shared {
+            factory.make_shared()
+        } else {
+            factory.make(self.pipewire.load(Ordering::SeqCst))
+        };
+        match sink {
+            Ok(sink) => {
+                if player.set_sink(sink).is_err() {
+                    return;
+                }
+                let other = {
+                    let mut g = self.lock();
+                    g.out_ver = self.out_ver.load(Ordering::SeqCst);
+                    g.rate = player.position().map_or(g.rate, |p| p.rate);
+                    if shared { g.exclusive.take() } else { g.shared.take() }
+                };
+                if let Some(p) = other {
+                    p.stop();
+                }
+            }
+            Err(reason) => self.lock().fallback_reason = Some(reason),
+        }
     }
 
     /// The chosen output device, `None` for the system's default.
@@ -1495,6 +1545,55 @@ mod tests {
         assert_eq!(load("s4"), 2, "the same device again");
         d.set_device(Some("dac".into()));
         assert_eq!(load("s5"), 3);
+    }
+
+    /// Hands out one fake sink per device chosen: what is heard where.
+    struct PickedFactory {
+        first: FakeSink,
+        dac: FakeSink,
+        picked: Mutex<Option<String>>,
+    }
+
+    impl SinkFactory for PickedFactory {
+        fn name(&self) -> &'static str {
+            "fake"
+        }
+
+        fn make(&self, _: bool) -> Result<Box<dyn AudioOutputSink>, String> {
+            let dac = self.picked.lock().unwrap().is_some();
+            Ok(Box::new(if dac { self.dac.clone() } else { self.first.clone() }))
+        }
+
+        fn configure(&self, device: Option<String>, _: bool) {
+            *self.picked.lock().unwrap() = device;
+        }
+    }
+
+    #[test]
+    fn choosing_another_output_moves_the_track_playing() {
+        // A device that takes a little and plays nothing by itself, so the track is still going when the choice changes.
+        let (first, dac) = (FakeSink::new().manual_clock(4_800), FakeSink::new().manual_clock(4_800));
+        let d = Direct::new(Some(Arc::new(PickedFactory {
+            first: first.clone(),
+            dac: dac.clone(),
+            picked: Mutex::default(),
+        })));
+        d.set_enabled(true);
+        d.begin("s1", track(&d, stream(48_000, 480_000)), 2_000, 10_000)
+            .expect("plays");
+        wait_until("sound on the first output", || first.frames_accepted() > 0);
+        d.set_device(Some("dac".into()));
+        wait_until("sound on the chosen output", || dac.frames_accepted() > 0);
+        let heard = first.frames_accepted();
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(first.frames_accepted(), heard, "the old output is let go");
+        assert_eq!(d.owner().as_deref(), Some("s1"), "the same track");
+        assert!(
+            d.active_player()
+                .and_then(|p| p.position())
+                .is_some_and(|p| p.millis() >= 2_000),
+            "from where it was"
+        );
     }
 
     #[test]
