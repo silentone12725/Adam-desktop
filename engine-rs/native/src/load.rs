@@ -1774,6 +1774,20 @@ pub struct LyricLine {
     pub pronunciation: Option<String>,
 }
 
+/// The moving square cover of the album the song is on, where Apple made one.
+pub fn cover_loop(song: &str) -> Option<String> {
+    if song.is_empty() || !song.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let sf = storefront();
+    loop_of(&amp_get(&format!("/v1/catalog/{sf}/songs/{song}?include=albums&extend=editorialVideo")).ok()?)
+}
+
+fn loop_of(song: &Value) -> Option<String> {
+    let video = &song["data"][0]["relationships"]["albums"]["data"][0]["attributes"]["editorialVideo"];
+    ["motionSquareVideo1x1", "motionDetailSquare"].iter().find_map(|k| video[*k]["video"].as_str().map(str::to_owned))
+}
+
 /// The lyrics of a catalog song: word- or syllable-timed when Apple has them, else line-timed, else plain.
 pub fn lyrics(id: &str) -> Vec<LyricLine> {
     let Some((dev, user)) = tokens() else { return Vec::new() };
@@ -2823,6 +2837,14 @@ mod private_tests;
 
 #[cfg(test)]
 mod cached_search_tests {
+    #[test]
+    fn a_songs_moving_cover_is_its_albums() {
+        let answer = serde_json::json!({"data":[{"relationships":{"albums":{"data":[{"attributes":{"editorialVideo":
+            {"motionDetailSquare":{"video":"https://mvod.itunes.apple.com/a.m3u8"}}}}]}}}]});
+        assert_eq!(super::loop_of(&answer).as_deref(), Some("https://mvod.itunes.apple.com/a.m3u8"));
+        assert_eq!(super::loop_of(&serde_json::json!({"data":[{}]})), None);
+    }
+
     use super::*;
 
     #[test]

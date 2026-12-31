@@ -11,7 +11,7 @@ use gpui::{
 };
 use gpui::{FontWeight, Stateful};
 
-use super::figma::{LyricLook, badge_of, clock_text, icon};
+use super::figma::{self, LyricLook, badge_of, clock_text, icon};
 use super::np_background::Art;
 use super::{App, Item, scale};
 use crate::load;
@@ -22,6 +22,8 @@ pub(super) struct NowPlaying {
     /// The song whose pictures are loaded (or loading).
     pub(super) of: String,
     cover: Option<PathBuf>,
+    /// The album's moving cover, played over the still one.
+    motion: Option<String>,
     /// The average colour of the cover, darkened; the cover as the background draws it, and the picture it last drew.
     base: Option<Rgba>,
     art: Option<Arc<Art>>,
@@ -60,6 +62,8 @@ fn backdrop(cover: &[u8]) -> Option<(Rgba, Arc<Art>)> {
 
 impl App {
     pub(super) fn open_now_playing(&mut self, cx: &mut Context<Self>) {
+        // The moving cover needs it even where no page has loaded yet.
+        self.start_motion_ticker(cx);
         if self.now.is_none() {
             return;
         }
@@ -106,6 +110,19 @@ impl App {
             .map(|a| a.url.clone());
         self.np.of = id.clone();
         self.np.cover = thumb.clone();
+        self.np.motion = None;
+        let song = self.queue.iter().find(|i| i.id == id).and_then(super::song_id).unwrap_or_else(|| id.clone());
+        let wanted = id.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { load::cover_loop(&song) }).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.np.of == wanted {
+                    app.np.motion = found;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let (cover, back) = cx
                 .background_executor()
@@ -460,8 +477,18 @@ impl App {
             .child(volume)
     }
 
+    /// Frees the video pictures that are no longer shown; the graphics processor keeps each one until told.
+    pub(super) fn drop_old_frames(&self, window: &mut Window) {
+        for player in self.banner.iter().chain(self.players.values()) {
+            for old in player.take_retired() {
+                let _ = window.drop_image(old);
+            }
+        }
+    }
+
     pub(super) fn now_playing_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         self.load_now_playing_art(cx);
+        self.drop_old_frames(window);
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width) / scale(), f32::from(size.height) / scale());
         // With animations reduced the colours stay where they are.
@@ -506,37 +533,52 @@ impl App {
         }
         .min(room)
         .max(160.);
+        // Everything here is placed on whole device pixels. Left on a half one (plain centring does that as often as
+        // not) the picture was drawn a pixel up or down from frame to frame, and shivered.
+        let snap = |v: f32| (v * scale()).floor() / scale();
+        let art = snap(art);
+        // The moving cover, where the album has one, loops over the still picture, which shows until its first frame.
+        let key = format!("np:{}", self.np.of);
+        let side = (art * scale()) as u32;
+        let live = figma::live_url(self, key, self.np.motion.as_ref(), (side, side));
+        let probe = live.as_ref().map(figma::visibility_probe);
+        let frame = live.and_then(|l| l.frame);
+        let picture = match frame {
+            Some(f) => Some(img(ImageSource::Render(f))),
+            None => self.np.cover.clone().map(img),
+        };
         let cover = div()
             .size(px(art))
             .flex_none()
+            .relative()
             .rounded(px(12.))
             .overflow_hidden()
             .border_1()
             .border_color(lit(0.14))
             .bg(lit(0.08))
             .shadow_lg()
-            .children(
-                self.np
-                    .cover
-                    .clone()
-                    .map(|p| img(p).size(px(art)).rounded(px(12.)).object_fit(ObjectFit::Cover)),
-            );
-        let controls = self.now_controls(art.max(300.), cx);
+            .children(picture.map(|p| p.size(px(art - 2.)).rounded(px(11.)).object_fit(ObjectFit::Cover)))
+            .children(probe);
+        let controls_w = art.max(300.);
+        let controls = self.now_controls(controls_w, cx);
         // The web player splits the window in half; a narrow one gives the controls the room they need first.
-        let column = (w * 0.5).max(art.max(300.) + 24.);
+        let column = (w * 0.5).max(controls_w + 24.);
+        let across = if lyrics_on { column } else { w };
+        // About what the controls take; a few pixels either way only moves the pair off the exact middle.
+        const CONTROLS_H: f32 = 188.;
         root = root.child(
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left_0()
-                .w(px(if lyrics_on { column } else { w }))
+                .w(px(across))
                 .flex()
                 .flex_col()
-                .items_center()
-                .justify_center()
-                .child(cover)
-                .child(controls),
+                .items_start()
+                .pt(px(snap(((h - art - CONTROLS_H) / 2.).max(0.))))
+                .child(cover.ml(px(snap((across - art) / 2.))))
+                .child(controls.ml(px(snap((across - controls_w) / 2.)))),
         );
 
         let (has_translation, has_pronunciation) = (

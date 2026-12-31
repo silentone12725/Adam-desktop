@@ -152,11 +152,11 @@ fn tile(loaded: &Loaded, item: &Item, frame: Option<Live>, cx: &mut Context<App>
 }
 
 /// An animated card: what plays on it, and the frame to draw now (none until its player has one).
-struct Live {
+pub(super) struct Live {
     key: String,
     url: String,
     proxy: (u32, u32),
-    frame: Option<std::sync::Arc<gpui::RenderImage>>,
+    pub(super) frame: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
 /// The live state of a card (none for a card Apple does not animate, or with animations reduced).
@@ -166,7 +166,7 @@ fn live_of(app: &App, item: &Item, tall: bool) -> Option<Live> {
     live_url(app, key, url.as_ref(), if tall { (540, 720) } else { (600, 600) })
 }
 
-fn live_url(app: &App, key: String, url: Option<&String>, proxy: (u32, u32)) -> Option<Live> {
+pub(super) fn live_url(app: &App, key: String, url: Option<&String>, proxy: (u32, u32)) -> Option<Live> {
     if crate::prefs::get_bool("reduce_motion", false) {
         return None;
     }
@@ -176,7 +176,7 @@ fn live_url(app: &App, key: String, url: Option<&String>, proxy: (u32, u32)) -> 
 }
 
 /// A probe that reports the card as visible while it is inside the window (it draws nothing).
-fn visibility_probe(live: &Live) -> impl IntoElement + use<> {
+pub(super) fn visibility_probe(live: &Live) -> impl IntoElement + use<> {
     let (key, url, proxy) = (live.key.clone(), live.url.clone(), live.proxy);
     gpui::canvas(
         |bounds, _, _| bounds,
@@ -321,6 +321,9 @@ fn tile_sized(
             div()
                 .text_color(white(0.5))
                 .font_weight(FontWeight::MEDIUM)
+                // A long list of singers stops at two lines, as on the web.
+                .line_clamp(2)
+                .text_ellipsis()
                 .child(sub.clone()),
         );
     }
@@ -1151,10 +1154,18 @@ fn hero_card_r(
 impl App {
     /// The sign-in card a page that needs an account shows: Apple Music's own offer artwork as a card over the page, the whole of it opening sign-in.
     fn signin_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        static ART: std::sync::OnceLock<Arc<gpui::Image>> = std::sync::OnceLock::new();
-        let art = ART.get_or_init(|| {
-            Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, include_bytes!("../../assets/signin-card.jpg").to_vec()))
+        static ART: [std::sync::OnceLock<Arc<gpui::Image>>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+        let light = crate::theme::light();
+        let art = ART[usize::from(light)].get_or_init(|| {
+            let bytes: &[u8] = if light {
+                include_bytes!("../../assets/signin-card-light.jpg")
+            } else {
+                include_bytes!("../../assets/signin-card.jpg")
+            };
+            Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, bytes.to_vec()))
         });
+        // The words and the arrow's disc are the artwork's opposite, as the logo is.
+        let (words, mark) = if light { (rgb(0x1d1d1f), rgb(0xffffff)) } else { (rgb(0xffffff), rgb(0x111111)) };
         // The card fills the page, from under the top buttons to above the player bar, and the artwork covers it. In a
         // window taller than it is wide the height is held back, so that the logo is not cut.
         let w = (self.view_w - lead_w(self) - 36.).max(280.);
@@ -1173,12 +1184,12 @@ impl App {
             .justify_between()
             .pt(px(36.))
             .pb(px(36.))
-            .text_color(rgb(0xffffff))
+            .text_color(words)
             .cursor_pointer()
             .hover(|s| s.opacity(0.94))
             .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
             .child(img(art.clone()).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover).rounded(px(18.)))
-            // Above the artwork, which is dark in both themes.
+            // Above the artwork.
             .child(
                 div()
                     .relative()
@@ -1213,11 +1224,11 @@ impl App {
                                 div()
                                     .size(px(20.))
                                     .rounded_full()
-                                    .bg(rgb(0xffffff))
+                                    .bg(words)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(svg().path("icons/chevron-right.svg").size(px(12.)).text_color(rgb(0x111111))),
+                                    .child(svg().path("icons/chevron-right.svg").size(px(12.)).text_color(mark)),
                             ),
                     )
                     .child(line(18.).max_w(px(w * 0.7)).child(crate::i18n::tr(
@@ -3274,11 +3285,7 @@ impl App {
         }
         crate::banner::drew();
         let banner_was_shown = std::mem::take(&mut self.banner_shown);
-        if let Some(b) = &self.banner {
-            for old in b.take_retired() {
-                let _ = window.drop_image(old);
-            }
-        }
+        self.drop_old_frames(window);
         let page = div()
             .id("fig-page")
             .flex()

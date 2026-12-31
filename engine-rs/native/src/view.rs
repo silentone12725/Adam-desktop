@@ -1098,6 +1098,11 @@ impl App {
             None => self.banner = None,
             _ => {}
         }
+        self.start_motion_ticker(cx);
+    }
+
+    /// Follows the video players: started once, by the first page or by Now Playing, whichever comes first.
+    fn start_motion_ticker(&mut self, cx: &mut Context<Self>) {
         if !self.ticking {
             self.ticking = true;
             // Redraw whenever the banner has a new frame (about 30 times a second while it plays).
