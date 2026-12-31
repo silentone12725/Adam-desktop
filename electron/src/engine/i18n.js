@@ -133,6 +133,20 @@ export const STRINGS = {
             "zh-hk": "沒有最近播放的歌曲。"
     },
 
+    createStation: {
+        "ar": "إنشاء محطة", "ca": "Crea una emissora", "cs": "Vytvořit stanici",
+        "da": "Opret station", "de": "Sender erstellen", "el": "Δημιουργία σταθμού",
+        "en": "Create Station", "es": "Crear emisora", "es-mx": "Crear estación",
+        "fi": "Luo asema", "fr": "Créer une station", "fr-ca": "Créer une station",
+        "he": "יצירת תחנה", "hi": "स्टेशन बनाएँ", "hr": "Izradi postaju",
+        "hu": "Állomás létrehozása", "id": "Buat Stasiun", "it": "Crea stazione",
+        "ja": "ステーションを作成", "ko": "스테이션 생성", "ms": "Cipta Stesen",
+        "nb": "Opprett stasjon", "nl": "Maak station aan", "pl": "Utwórz stację",
+        "pt-br": "Criar estação", "pt-pt": "Criar estação", "ro": "Creați un post",
+        "ru": "Создать станцию", "sk": "Vytvoriť stanicu", "sv": "Skapa station",
+        "th": "สร้างสถานี", "tr": "İstasyon Yarat", "uk": "Створити станцію",
+        "vi": "Tạo đài phát", "zh-hans": "创建电台", "zh-hant": "建立電台", "zh-hk": "建立電台",
+    },
     // The context-menu item that downloads a song (replaces Apple's "Copy Embed Code").
     download: {
         'ar': 'تنزيل', 'ca': 'Descarrega', 'cs': 'Stáhnout', 'da': 'Hent', 'de': 'Herunterladen',
