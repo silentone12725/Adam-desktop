@@ -2974,7 +2974,6 @@ impl App {
                     .child(icon("stationwave", 15., white(0.6)))
                     .on_click(cx.listener(|app, _, _, cx| app.create_station(cx))),
             )
-            .child(icon("airplay", 15., white(0.6)))
             .child({
                 let me = cx.entity();
                 let speaker = cx.entity();
