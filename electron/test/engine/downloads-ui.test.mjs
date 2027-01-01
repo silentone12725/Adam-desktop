@@ -35,7 +35,7 @@ const clipboard = { written: [], writeText: async function (t) { this.written.pu
 const window = { addEventListener() {}, innerHeight: 900, adamBridge: { getPrefs: async () => prefs } };
 setGlobals({
     document, window, MutationObserver: Observer, location: { href: 'https://music.apple.com/us/home' },
-    navigator: { language: 'en-GB', clipboard }, fetch: fetchFake,
+    requestAnimationFrame: fn => fn(), navigator: { language: 'en-GB', clipboard }, fetch: fetchFake,
 });
 document.body.click = () => {};
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
@@ -172,6 +172,88 @@ function openMenu(...items) {
     bodyObserver().fire([{ addedNodes: [host], removedNodes: [] }]);
     return { host, menu };
 }
+
+// #31: the player bar can show only Credits, Copy Link and the renamed Embed item.
+function songMenu(url) {
+    const link = menuItem('Copy Link');
+    link.btn.addEventListener('click', () => navigator.clipboard.writeText(url).catch(() => {}));
+    const result = openMenu(menuItem('View Credits'), link, menuItem('Copy Embed Code'));
+    mock.timers.tick(80);
+    return result;
+}
+
+test('Create Station uses the selected song, preserves the clipboard and queues before playing', async () => {
+    const calls = [];
+    const mk = {
+        nowPlayingItem: { id: '999' },
+        async setQueue(desc) { await tick(); calls.push(desc); },
+        async play() { calls.push('play'); },
+    };
+    window.MusicKit = { getInstance: () => mk };
+    for (const url of ['https://music.apple.com/gb/album/a/123?i=456', 'https://music.apple.com/us/song/s/456']) {
+        const { host, menu } = songMenu(url);
+        Observer.on(host)[0].fire();
+        const buttons = menu.querySelectorAll('button[title="Create Station"]');
+        assert.equal(buttons.length, 1);
+        assert.deepEqual(calls, [], 'opening the menu does not change playback');
+        buttons[0].click();
+        await flush();
+        assert.deepEqual(calls.splice(0), [{ station: 'ra.456' }, 'play']);
+        assert.deepEqual(clipboard.written, []);
+        host.remove();
+    }
+    delete window.MusicKit;
+});
+
+test('the player bar uses the catalog ID of the current library song without invoking Copy Link', async () => {
+    const calls = [];
+    window.MusicKit = { getInstance: () => ({
+        nowPlayingItem: { id: 'i.abc', attributes: { playParams: { catalogId: '123' } } },
+        async setQueue(desc) { calls.push(desc); },
+        async play() { calls.push('play'); },
+    }) };
+    const lcd = document.createElement('div'); lcd.className = 'player-lcd';
+    document.dispatch('mousedown', { target: lcd });
+    const { host, menu } = songMenu('https://music.apple.com/us/song/other/999');
+    menu.querySelector('button[title="Create Station"]').click();
+    await flush();
+    assert.deepEqual(calls, [{ station: 'ra.123' }, 'play']);
+    document.dispatch('mousedown', { target: document.body });
+    delete window.MusicKit;
+    host.remove();
+});
+
+test('Apple owns its native action even if it arrives after the rest of the menu', () => {
+    const { host, menu } = songMenu('https://music.apple.com/us/song/s/123');
+    const native = menuItem('Create Station');
+    menu.appendChild(native.li);
+    Observer.on(host)[0].fire();
+    assert.deepEqual(menu.querySelectorAll('button[title="Create Station"]'), [native.btn]);
+    host.remove();
+    const album = openMenu(menuItem('Copy Link'), menuItem('Copy Embed Code'));
+    mock.timers.tick(80);
+    assert.equal(album.menu.querySelector('button[title="Create Station"]'), null);
+    album.host.remove();
+});
+
+test('a non-song link or failed station queue never plays the previous song', async () => {
+    const calls = [];
+    window.MusicKit = { getInstance: () => ({
+        nowPlayingItem: { id: '999' },
+        async setQueue(desc) { calls.push(desc); throw new Error('unavailable'); },
+        async play() { calls.push('play'); },
+    }) };
+    for (const path of ['album/a/123', 'song/s/456']) {
+        document.getElementById('adam-toast')?.remove();
+        const { menu, host } = songMenu('https://music.apple.com/us/' + path);
+        menu.querySelector('button[title="Create Station"]').click();
+        await flush();
+        assert.equal(document.getElementById('adam-toast').textContent, 'Unable to play this song.');
+        host.remove();
+    }
+    assert.deepEqual(calls, [{ station: 'ra.456' }]);
+    delete window.MusicKit;
+});
 
 test('known items get Adam\'s icons, which leave when Apple reuses the element for something else', async () => {
     const pin = menuItem('Pin Song'), other = menuItem('Something Else');

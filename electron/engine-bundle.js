@@ -286,6 +286,8 @@
     "c6f747d4": "hide-pronunciation"
   };
   var ENGLISH_TITLE_ACTIONS = {
+    "View Credits": "credits",
+    "Create Station": "create-station",
     "Copy Embed Code": "embed",
     "Download": "embed",
     "Copy Link": "copy-link",
@@ -487,6 +489,45 @@
       "zh-hans": "\u6CA1\u6709\u6700\u8FD1\u64AD\u653E\u7684\u6B4C\u66F2\u3002",
       "zh-hant": "\u6C92\u6709\u6700\u8FD1\u64AD\u653E\u7684\u6B4C\u66F2\u3002",
       "zh-hk": "\u6C92\u6709\u6700\u8FD1\u64AD\u653E\u7684\u6B4C\u66F2\u3002"
+    },
+    createStation: {
+      "ar": "\u0625\u0646\u0634\u0627\u0621 \u0645\u062D\u0637\u0629",
+      "ca": "Crea una emissora",
+      "cs": "Vytvo\u0159it stanici",
+      "da": "Opret station",
+      "de": "Sender erstellen",
+      "el": "\u0394\u03B7\u03BC\u03B9\u03BF\u03C5\u03C1\u03B3\u03AF\u03B1 \u03C3\u03C4\u03B1\u03B8\u03BC\u03BF\u03CD",
+      "en": "Create Station",
+      "es": "Crear emisora",
+      "es-mx": "Crear estaci\xF3n",
+      "fi": "Luo asema",
+      "fr": "Cr\xE9er une station",
+      "fr-ca": "Cr\xE9er une station",
+      "he": "\u05D9\u05E6\u05D9\u05E8\u05EA \u05EA\u05D7\u05E0\u05D4",
+      "hi": "\u0938\u094D\u091F\u0947\u0936\u0928 \u092C\u0928\u093E\u090F\u0901",
+      "hr": "Izradi postaju",
+      "hu": "\xC1llom\xE1s l\xE9trehoz\xE1sa",
+      "id": "Buat Stasiun",
+      "it": "Crea stazione",
+      "ja": "\u30B9\u30C6\u30FC\u30B7\u30E7\u30F3\u3092\u4F5C\u6210",
+      "ko": "\uC2A4\uD14C\uC774\uC158 \uC0DD\uC131",
+      "ms": "Cipta Stesen",
+      "nb": "Opprett stasjon",
+      "nl": "Maak station aan",
+      "pl": "Utw\xF3rz stacj\u0119",
+      "pt-br": "Criar esta\xE7\xE3o",
+      "pt-pt": "Criar esta\xE7\xE3o",
+      "ro": "Crea\u021Bi un post",
+      "ru": "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0441\u0442\u0430\u043D\u0446\u0438\u044E",
+      "sk": "Vytvori\u0165 stanicu",
+      "sv": "Skapa station",
+      "th": "\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E2A\u0E16\u0E32\u0E19\u0E35",
+      "tr": "\u0130stasyon Yarat",
+      "uk": "\u0421\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0441\u0442\u0430\u043D\u0446\u0456\u044E",
+      "vi": "T\u1EA1o \u0111\xE0i ph\xE1t",
+      "zh-hans": "\u521B\u5EFA\u7535\u53F0",
+      "zh-hant": "\u5EFA\u7ACB\u96FB\u53F0",
+      "zh-hk": "\u5EFA\u7ACB\u96FB\u53F0"
     },
     // The context-menu item that downloads a song (replaces Apple's "Copy Embed Code").
     download: {
@@ -3157,6 +3198,28 @@
     else if (_panelOpen()) startPolling();
   });
 
+  // src/engine/toast.js
+  var _adamToastTimer = null;
+  function _adamToast(text) {
+    let el3 = document.getElementById("adam-toast");
+    if (!el3) {
+      el3 = document.createElement("div");
+      el3.id = "adam-toast";
+      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
+      document.body.appendChild(el3);
+    }
+    el3.textContent = text;
+    requestAnimationFrame(() => {
+      el3.style.opacity = "1";
+      el3.style.transform = "translateX(-50%) translateY(0)";
+    });
+    clearTimeout(_adamToastTimer);
+    _adamToastTimer = setTimeout(() => {
+      el3.style.opacity = "0";
+      el3.style.transform = "translateX(-50%) translateY(10px)";
+    }, 1600);
+  }
+
   // src/playback/shared.js
   var shared = {
     // Updated by renderer-sent status changes; the authoritative VLC poll can
@@ -3676,6 +3739,66 @@ ${ALL_SVG} { opacity:0 !important; }
       console.error("[Adam] download error:", e);
     }
   }
+  async function createStation(menu, target) {
+    try {
+      const mk = window.MusicKit.getInstance();
+      const player = target?.closest('.player-lcd, .web-chrome-playback-lcd, [data-testid="lcd-metadata"]');
+      const item = player && mk.nowPlayingItem;
+      let id = item && !isVideoType(extractItemType(item)) && extractItemId(item);
+      if (!/^\d+$/.test(id)) {
+        const song = _parseAMHref(await _resolveViaMenuLink(menu));
+        id = song?.type === "song" ? song.id : null;
+      }
+      if (menu.isConnected) document.body.click();
+      if (!id) throw new Error("No catalog song in menu");
+      await mk.setQueue({ station: "ra." + id });
+      await mk.play();
+    } catch (err) {
+      console.warn("[Adam Station] Could not start station:", err.message);
+      _adamToast(t("playbackFailed"));
+    }
+  }
+  function syncStationItem(menu, target) {
+    const own = menu.querySelector(".adam-create-station");
+    const items = /* @__PURE__ */ new Map();
+    for (const li2 of menu.querySelectorAll("li.contextual-menu-item")) {
+      if (li2 !== own && !li2.closest(".contextual-menu--nested, .contextual-menu--in-submenu")) {
+        items.set(_itemAction(li2), li2);
+      }
+    }
+    const credits = items.get("credits");
+    if (!credits || !items.has("copy-link") || items.has("create-station")) {
+      own?.remove();
+      return;
+    }
+    if (own) return;
+    const li = document.createElement("li");
+    li.className = "contextual-menu-item adam-create-station";
+    const wrapper = document.createElement("span");
+    wrapper.className = "contextual-menu-item__option-wrapper";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.style.cssText = "background:none;border:0;color:inherit;font:inherit;padding:0;display:flex;align-items:center;justify-content:space-between;width:100%";
+    button.title = t("createStation");
+    const label = document.createElement("span");
+    label.className = "contextual-menu-item__option-text";
+    label.textContent = button.title;
+    const icon = document.createElement("span");
+    icon.className = "contextual-menu-item__icon-container";
+    icon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>';
+    button.append(label, icon);
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      button.disabled = true;
+      createStation(menu, target).finally(() => {
+        button.disabled = false;
+      });
+    });
+    wrapper.appendChild(button);
+    li.appendChild(wrapper);
+    credits.parentNode.insertBefore(li, credits);
+  }
   function clampSubmenus(root) {
     const PLAYER_BAR_H = 72;
     const maxBottom = window.innerHeight - PLAYER_BAR_H;
@@ -3744,16 +3867,19 @@ ${ALL_SVG} { opacity:0 !important; }
           document.body.click();
           if (trackInfo) startDownload(trackInfo);
         }, true);
+        const target = _ctxTarget;
         const inner = new MutationObserver(() => {
           injectMenuIcons(node.querySelector(".contextual-menu"));
           clampSubmenus(node);
           setupSubmenuHover(node);
+          syncStationItem(node, target);
         });
         inner.observe(node, { childList: true, subtree: true });
         _menuObservers.set(node, inner);
         setTimeout(() => {
           injectMenuIcons(node.querySelector(".contextual-menu"));
           setupSubmenuHover(node);
+          syncStationItem(node, target);
         }, 80);
       }
       for (const node of m.removedNodes) {
@@ -6501,26 +6627,6 @@ ${ALL_SVG} { opacity:0 !important; }
   }
 
   // src/playback/hotkeys.js
-  var _adamToastTimer = null;
-  function _adamToast(text) {
-    let el3 = document.getElementById("adam-toast");
-    if (!el3) {
-      el3 = document.createElement("div");
-      el3.id = "adam-toast";
-      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
-      document.body.appendChild(el3);
-    }
-    el3.textContent = text;
-    requestAnimationFrame(() => {
-      el3.style.opacity = "1";
-      el3.style.transform = "translateX(-50%) translateY(0)";
-    });
-    clearTimeout(_adamToastTimer);
-    _adamToastTimer = setTimeout(() => {
-      el3.style.opacity = "0";
-      el3.style.transform = "translateX(-50%) translateY(10px)";
-    }, 1600);
-  }
   var _lovedState = {};
   async function _toggleLove() {
     const mk = _mkInstance, id = shared._currentAssetId;

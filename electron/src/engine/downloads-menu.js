@@ -3,6 +3,8 @@
 // top-level scope replaces that IIFE, so it still runs its setup exactly once, the moment the
 // bundle loads.
 import { ENGINE } from '../playback/boot.js';
+import { _adamToast } from './toast.js';
+import { extractItemId, extractItemType, isVideoType } from './catalog.js';
 import { shared } from '../playback/shared.js';
 import { downloadQuality as _downloadQuality } from './auth.js';
 import { menuAction as _menuAction } from './menu-action.js';
@@ -361,6 +363,73 @@ async function startDownload(info) {
 // Download: rename text+title on every render; click handled by delegation on
 // the amp-contextual-menu node so Glimmer button replacement can't remove it.
 
+// Apple sometimes renders only Credits, Copy Link and Embed for a song (#31).
+// Only the player bar can safely use nowPlayingItem. A song row can refer
+// to a different track, so ask its own Copy Link action for the catalog ID.
+async function createStation(menu, target) {
+    try {
+        const mk = window.MusicKit.getInstance();
+        const player = target?.closest('.player-lcd, .web-chrome-playback-lcd, [data-testid="lcd-metadata"]');
+        const item = player && mk.nowPlayingItem;
+        let id = item && !isVideoType(extractItemType(item)) && extractItemId(item);
+        if (!/^\d+$/.test(id)) {
+            const song = _parseAMHref(await _resolveViaMenuLink(menu));
+            id = song?.type === 'song' ? song.id : null;
+        }
+        if (menu.isConnected) document.body.click();
+        if (!id) throw new Error('No catalog song in menu');
+        // Same catalog station identifier as station_source in the native app.
+        await mk.setQueue({ station: 'ra.' + id });
+        await mk.play();
+    } catch (err) {
+        console.warn('[Adam Station] Could not start station:', err.message);
+        _adamToast(_t('playbackFailed'));
+    }
+}
+
+function syncStationItem(menu, target) {
+    const own = menu.querySelector('.adam-create-station');
+    const items = new Map();
+    for (const li of menu.querySelectorAll('li.contextual-menu-item')) {
+        if (li !== own && !li.closest('.contextual-menu--nested, .contextual-menu--in-submenu')) {
+            items.set(_itemAction(li), li);
+        }
+    }
+    const credits = items.get('credits');
+    // Glimmer can finish populating the native menu after the first render.
+    if (!credits || !items.has('copy-link') || items.has('create-station')) {
+        own?.remove();
+        return;
+    }
+    if (own) return;
+
+    const li = document.createElement('li');
+    li.className = 'contextual-menu-item adam-create-station';
+    const wrapper = document.createElement('span');
+    wrapper.className = 'contextual-menu-item__option-wrapper';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.style.cssText = 'background:none;border:0;color:inherit;font:inherit;padding:0;display:flex;align-items:center;justify-content:space-between;width:100%';
+    button.title = _t('createStation');
+    const label = document.createElement('span');
+    label.className = 'contextual-menu-item__option-text';
+    label.textContent = button.title;
+    const icon = document.createElement('span');
+    icon.className = 'contextual-menu-item__icon-container';
+    icon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
+        '<circle cx="12" cy="12" r="2"/><path d="M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>';
+    button.append(label, icon);
+    button.addEventListener('click', e => {
+        e.stopPropagation();
+        button.disabled = true;
+        createStation(menu, target).finally(() => { button.disabled = false; });
+    });
+    wrapper.appendChild(button);
+    li.appendChild(wrapper);
+    credits.parentNode.insertBefore(li, credits);
+}
+
 // Clamp any open submenu lists to stop just above the player bar (72 px from bottom).
 // Targets ul.contextual-menu__list so the container div keeps its border/shadow intact.
 function clampSubmenus(root) {
@@ -450,10 +519,12 @@ new MutationObserver(muts => {
                 if (trackInfo) startDownload(trackInfo);
             }, true);
 
+            const target = _ctxTarget;
             const inner = new MutationObserver(() => {
                 injectMenuIcons(node.querySelector('.contextual-menu'));
                 clampSubmenus(node);
                 setupSubmenuHover(node);
+                syncStationItem(node, target);
             });
             inner.observe(node, { childList: true, subtree: true });
             _menuObservers.set(node, inner);
@@ -461,6 +532,7 @@ new MutationObserver(muts => {
             setTimeout(() => {
                 injectMenuIcons(node.querySelector('.contextual-menu'));
                 setupSubmenuHover(node);
+                syncStationItem(node, target);
             }, 80);
         }
         for (const node of m.removedNodes) {

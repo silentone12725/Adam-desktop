@@ -49,6 +49,7 @@ export const GLYPH_ACTIONS = {
 };
 // 'Download' is what the page shows once Adam has renamed the embed item.
 const ENGLISH_TITLE_ACTIONS = {
+    'View Credits': 'credits', 'Create Station': 'create-station',
     'Copy Embed Code': 'embed', 'Download': 'embed', 'Copy Link': 'copy-link', 'Add to Playlist': 'add-to-playlist',
 };
 
