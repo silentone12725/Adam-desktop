@@ -665,7 +665,25 @@ pub(super) struct SongsOrder {
     rows: std::sync::Arc<Vec<u32>>,
 }
 
+/// The saved order of the song lists: the column (an index into `SORT_COLS`) and whether it rises.
+const SONGS_SORT_PREF: &str = "songs_sort";
+
+/// The order chosen last, or by name rising.
+pub(super) fn saved_songs_sort() -> (u8, bool) {
+    crate::prefs::get(SONGS_SORT_PREF)
+        .and_then(|v| serde_json::from_value::<(u8, bool)>(v).ok())
+        .filter(|(col, _)| (*col as usize) < SORT_COLS.len())
+        .unwrap_or((0, true))
+}
+
 impl App {
+    /// Orders the song lists, now and the next time the app runs.
+    pub(super) fn set_songs_sort(&mut self, sort: (u8, bool), cx: &mut Context<Self>) {
+        self.songs_sort = sort;
+        crate::prefs::set(SONGS_SORT_PREF, serde_json::json!(sort));
+        cx.notify();
+    }
+
     pub(super) fn songs_order(&mut self, page: &std::sync::Arc<bad_apple_ampapi::pages::Page>) -> std::sync::Arc<Vec<u32>> {
         if let Some(c) = &self.songs_order
             && std::sync::Arc::ptr_eq(&c.page, page)
@@ -2289,9 +2307,8 @@ impl App {
             list = list.child(
                 item(("sort-col", n), crate::i18n::tr(name), col as usize == n).on_click(cx.listener(
                     move |app, _, _, cx| {
-                        app.songs_sort.0 = n as u8;
                         app.sort_menu = false;
-                        cx.notify();
+                        app.set_songs_sort((n as u8, app.songs_sort.1), cx);
                     },
                 )),
             );
@@ -2302,9 +2319,8 @@ impl App {
             list = list.child(
                 item(("sort-dir", n), crate::i18n::tr(name), asc == (n == 0)).on_click(cx.listener(
                     move |app, _, _, cx| {
-                        app.songs_sort.1 = n == 0;
                         app.sort_menu = false;
-                        cx.notify();
+                        app.set_songs_sort((app.songs_sort.0, n == 0), cx);
                     },
                 )),
             );

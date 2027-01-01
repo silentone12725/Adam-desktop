@@ -460,8 +460,7 @@ impl App {
                     d.text_color(tok(LABEL)).child(div().text_size(px(8.)).child(if rising { "▲" } else { "▼" }))
                 })
                 .on_click(cx.listener(move |app, _, _, cx| {
-                    app.songs_sort = (col, by != col || !rising);
-                    cx.notify();
+                    app.set_songs_sort((col, by != col || !rising), cx);
                 }))
                 .into_any_element()
         });

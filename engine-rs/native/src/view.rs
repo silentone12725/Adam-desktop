@@ -715,7 +715,7 @@ impl App {
             songs_q: String::new(),
             artist_q: String::new(),
             songs_focus: cx.focus_handle(),
-            songs_sort: (0, true),
+            songs_sort: figma::saved_songs_sort(),
             sort_menu: false,
             local_toggled: Default::default(),
             local_hidden_open: false,
