@@ -407,7 +407,7 @@
 406|Sincronizar biblioteca
 407|Sincronizar agora
 408|Mostrar no painel A seguir
-409|Mostra as músicas recentes acima das próximas
+409|Mostrar músicas recentes em uma aba Histórico
 410|Links do Apple Music
 411|Links adam:// sempre funcionam
 412|Ative um para abrir esses links com o Adam
@@ -671,3 +671,4 @@
 670|a transferência está incompleta
 671|a transferência não corresponde à versão
 672|não foi possível iniciar a atualização
+673|Nenhuma música reproduzida recentemente.

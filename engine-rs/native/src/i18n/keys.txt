@@ -407,7 +407,7 @@ Keep a copy of your library on this computer so queues load instantly
 Sync library
 Sync now
 Show in Up Next panel
-Show recently played songs above what’s up next
+Show recently played songs in a History tab
 Apple Music links
 adam:// links always work
 Turn one on to open those links with Adam
@@ -671,3 +671,4 @@ the download is larger than the release says
 the download is incomplete
 the download does not match the release
 the update could not be started
+No recently played songs.

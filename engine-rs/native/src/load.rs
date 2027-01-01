@@ -1646,10 +1646,40 @@ pub fn storefront() -> String {
 
 /// The developer token and the Music-User-Token, for the engine's playback requests.
 /// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
+/// Autoplay, as the web player does it: Apple makes a station from the songs given (comma-separated catalog ids) and
+/// answers with its id and first songs. More come from [`station_more`] with that id.
+pub fn autoplay_station(seed: &str) -> Result<(String, Vec<bad_apple_ampapi::pages::Item>)> {
+    let ids: Vec<&str> = seed.split(',').collect();
+    anyhow::ensure!(
+        ids.iter().all(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())),
+        "bad song id"
+    );
+    let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
+    let data: Vec<Value> = ids.iter().map(|i| serde_json::json!({ "id": i, "type": "songs" })).collect();
+    let answer = post_body(
+        &dev,
+        &user,
+        &format!("/v1/me/stations/continuous?limit%5Bresults%3Atracks%5D=10&with=tracks&l={}", lang()),
+        &serde_json::json!({ "data": data }).to_string(),
+    )?;
+    let station = answer["results"]["station"]["id"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("no station in Apple's answer"))?
+        .to_owned();
+    let tracks = serde_json::json!({ "data": answer["results"]["tracks"] });
+    let page = pages::playlist_page(&serde_json::json!({ "data": [] }), &tracks);
+    let songs = page.sections.into_iter().flat_map(|s| s.items).filter(|i| i.kind.contains("song")).collect();
+    Ok((station, songs))
+}
+
 fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
+    post_body(dev, user, path, "{}")
+}
+
+fn post_body(dev: &str, user: &str, path: &str, body: &str) -> Result<Value> {
     let mut c = bad_apple_appdir::command("curl");
     c.args(["-sf", "--max-time", "20", "-X", "POST"])
-        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json", "-d", "{}"])
+        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json", "-d", body])
         .arg(format!("{}{path}", amp()));
     let out = curl_private(&mut c, &account_headers(dev, user)).context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer the station request");

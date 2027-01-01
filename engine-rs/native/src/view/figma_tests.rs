@@ -293,8 +293,14 @@ fn panel_body(cx: &mut TestAppContext) {
     crate::prefs::set("history", serde_json::Value::Bool(true));
     app.update_in(cx, |_, _, cx| cx.notify());
     cx.run_until_parked();
+    assert!(cx.debug_bounds("history-0").is_none(), "what comes next is shown first");
+    assert!(cx.debug_bounds("queue-2").is_some());
+    let tab = cx.debug_bounds("queue-tab-history").expect("the History tab");
+    cx.simulate_click(tab.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
     assert!(cx.debug_bounds("history-0").is_some(), "the history is listed");
-    for tag in ["history-0", "history-1", "queue-2"] {
+    assert!(cx.debug_bounds("queue-2").is_none());
+    for tag in ["history-0", "history-1", "queue-tab-next", "queue-2"] {
         if let Some(b) = cx.debug_bounds(tag) {
             cx.simulate_click(b.center(), gpui::Modifiers::none());
             cx.run_until_parked();

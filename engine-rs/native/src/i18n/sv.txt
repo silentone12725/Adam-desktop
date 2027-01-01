@@ -407,7 +407,7 @@
 406|Synkronisera bibliotek
 407|Synkronisera nu
 408|Visa i panelen Spelas härnäst
-409|Visar nyligen spelade låtar ovanför nästa
+409|Visa nyligen spelade låtar på en Historik-flik
 410|Apple Music-länkar
 411|adam://-länkar fungerar alltid
 412|Slå på en för att öppna de länkarna med Adam
@@ -671,3 +671,4 @@
 670|hämtningen är ofullständig
 671|hämtningen stämmer inte med utgåvan
 672|uppdateringen kunde inte startas
+673|Inga nyligen spelade låtar.

@@ -407,7 +407,7 @@
 406|Arşivi eşzamanla
 407|Şimdi eşzamanla
 408|Sıradaki panelinde göster
-409|Son çalınan şarkıları sıradakilerin üstünde gösterir
+409|Son çalınan parçaları Geçmiş sekmesinde göster
 410|Apple Music bağlantıları
 411|adam:// bağlantıları her zaman çalışır
 412|Bu bağlantıları Adam ile açmak için birini açın
@@ -671,3 +671,4 @@
 670|indirme tamamlanmadı
 671|indirilen dosya sürümle eşleşmiyor
 672|güncelleme başlatılamadı
+673|Yakın zamanda çalınan parça yok.

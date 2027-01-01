@@ -407,7 +407,7 @@
 406|Mediathek synchronisieren
 407|Jetzt synchronisieren
 408|Im Bereich „Als Nächstes“ anzeigen
-409|Zeigt zuletzt gespielte Titel über den nächsten an
+409|Kürzlich gespielte Titel in einem Verlauf-Tab anzeigen
 410|Apple-Music-Links
 411|adam://-Links funktionieren immer
 412|Schalte einen ein, um diese Links mit Adam zu öffnen
@@ -671,3 +671,4 @@
 670|der Download ist unvollständig
 671|der Download passt nicht zum Release
 672|das Update konnte nicht gestartet werden
+673|Keine kürzlich gespielten Titel.

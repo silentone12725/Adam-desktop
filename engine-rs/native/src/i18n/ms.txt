@@ -407,7 +407,7 @@
 406|Segerak pustaka
 407|Segerak sekarang
 408|Tunjukkan dalam panel Seterusnya
-409|Tunjukkan lagu yang baru dimainkan di atas lagu seterusnya
+409|Tunjukkan lagu yang baru dimainkan dalam tab Sejarah
 410|Pautan Apple Music
 411|Pautan adam:// sentiasa berfungsi
 412|Hidupkan untuk membuka pautan itu dengan Adam
@@ -671,3 +671,4 @@
 670|muat turun tidak lengkap
 671|muat turun tidak sepadan dengan keluaran
 672|kemas kini tidak dapat dimulakan
+673|Tiada lagu dimainkan baru-baru ini.

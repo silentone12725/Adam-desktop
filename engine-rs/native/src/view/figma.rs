@@ -5226,6 +5226,8 @@ impl App {
 const PANEL_W: f32 = 320.;
 /// The height of a queued song in the panel.
 const QUEUE_ROW: f32 = 55.;
+/// How many songs the panel's History tab lists.
+const HISTORY_SHOWN: usize = 30;
 
 impl App {
     /// A row's slide to another section: half a second, eased in and out like a browser's smooth scroll, timed rather
@@ -5257,7 +5259,6 @@ impl App {
 
     /// The right-hand panel: Up next (the rest of the queue) or the lyrics of the song playing.
     fn side_panel(&mut self, cx: &mut Context<Self>) -> Div {
-        let title = crate::i18n::tr(if self.panel == 1 { "Up next" } else { "Lyrics" });
         let mut body = div()
             .id(("panel-body", self.panel as usize))
             .debug_selector(|| "panel-body".into())
@@ -5266,61 +5267,30 @@ impl App {
             .overflow_y_scroll()
             .flex()
             .flex_col();
-        if self.panel == 1 {
-            body = self.smooth(body, "up-next", self.scroller("up-next"), cx);
-            if crate::prefs::get_bool("history", false) {
-                let recent: Vec<Item> = super::history::recent()
-                    .iter()
-                    .filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id))
-                    .take(6)
-                    .cloned()
-                    .collect();
-                if !recent.is_empty() {
-                    body = body.child(
-                        div()
-                            .pt(px(4.))
-                            .pb(px(2.))
-                            .px(px(10.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(white(0.45))
-                            .child(crate::i18n::tr("Recently played").to_uppercase()),
-                    );
-                }
-                for (i, it) in recent.into_iter().enumerate() {
-                    let it2 = it.clone();
-                    body = body.child(
-                        div()
-                            .id(("history", i))
-                            .debug_selector(move || format!("history-{i}"))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .px(px(10.))
-                            .py(px(7.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .opacity(0.7)
-                            .hover(|s| s.bg(tok(FILL_HOVER)))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(tok(LABEL))
-                                    .truncate()
-                                    .child(it.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(white(0.5))
-                                    .truncate()
-                                    .child(it.subtitle.clone().unwrap_or_default()),
-                            )
-                            .on_click(cx.listener(move |app, _, _, cx| app.play_again(&it2, cx))),
-                    );
-                }
+        let tabbed = self.panel == 1 && crate::prefs::get_bool("history", false);
+        let history = tabbed && self.queue_history_tab;
+        let mut covers = Vec::new();
+        if history {
+            body = self.smooth(body, "queue-history", self.scroller("queue-history"), cx);
+            let now = self.now.as_ref().map(|n| n.id.clone());
+            let recent: Vec<Item> = super::history::recent()
+                .iter()
+                .filter(|i| Some(&i.id) != now.as_ref())
+                .take(HISTORY_SHOWN)
+                .cloned()
+                .collect();
+            if recent.is_empty() {
+                body = body.child(panel_note("No recently played songs."));
             }
+            for (i, it) in recent.into_iter().enumerate() {
+                let row = queue_row(&it, self.panel_cover(&it, &mut covers))
+                    .id(("history", i))
+                    .debug_selector(move || format!("history-{i}"))
+                    .on_click(cx.listener(move |app, _, _, cx| app.play_again(&it, cx)));
+                body = body.child(row);
+            }
+        } else if self.panel == 1 {
+            body = self.smooth(body, "up-next", self.scroller("up-next"), cx);
             let from = (self.queue_pos + 1).min(self.queue.len());
             let waiting = if self.now.is_some() { self.queue.len() - from } else { 0 };
             let offset = f32::from(self.scroller("up-next").offset().y) / scale();
@@ -5328,56 +5298,25 @@ impl App {
             let upcoming: Vec<(usize, Item)> =
                 (from + near.start..from + near.end).map(|i| (i, self.queue[i].clone())).collect();
             if waiting == 0 {
-                body = body.child(
-                    div()
-                        .pt(px(24.))
-                        .text_size(px(13.))
-                        .text_color(white(0.5))
-                        .child(crate::i18n::tr("No upcoming songs")),
-                );
+                body = body.child(panel_note("No upcoming songs"));
             }
             let gap = |n: usize| div().w_full().flex_none().h(px(n as f32 * QUEUE_ROW));
             body = body.child(gap(near.start));
             for (i, it) in upcoming {
-                let it2 = it.clone();
-                body = body.child(
-                    div()
-                        .id(("up-next", i))
-                        .h(px(QUEUE_ROW))
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .px(px(10.))
-                        .py(px(7.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(tok(FILL_HOVER)))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(tok(LABEL))
-                                .truncate()
-                                .child(it.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(white(0.5))
-                                .truncate()
-                                .child(it.subtitle.clone().unwrap_or_default()),
-                        )
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.jump_to(i);
-                            app.start_track(&it2, cx);
-                        })),
-                );
+                let row = queue_row(&it, self.panel_cover(&it, &mut covers))
+                    .id(("up-next", i))
+                    .debug_selector(move || format!("queue-{i}"))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.jump_to(i);
+                        app.start_track(&it, cx);
+                    }));
+                body = body.child(row);
             }
             body = body.child(gap(waiting - near.end));
-        } else {
+                } else {
             body = self.lyrics_body(body, LyricLook::PANEL, cx);
         }
+        self.fetch_covers(covers, cx);
         div()
             .absolute()
             .top_0()
@@ -5401,16 +5340,154 @@ impl App {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(
+                    // The queue needs no heading: its tabs and rows say what it is.
+                    .children((self.panel != 1).then(|| {
                         div()
                             .text_size(px(17.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(ink(1.))
-                            .child(title),
-                    )
+                            .child(crate::i18n::tr("Lyrics"))
+                    }))
+                    .children((self.panel == 1).then(|| self.queue_bar(tabbed, cx)))
                     .child(body),
             )
     }
+
+    /// The top of the Up next panel: its two lists, when the history is kept, and the autoplay button.
+    fn queue_bar(&self, tabbed: bool, cx: &mut Context<Self>) -> Div {
+        let on = super::autoplay::autoplay_on();
+        let button = div()
+            .id("autoplay")
+            .debug_selector(|| "autoplay".into())
+            .size(px(30.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            // As in the web player: no fill, the sign alone takes the accent when autoplay is on.
+            .child(icon("infinity", 20., if on { crate::theme::accent() } else { white(0.6) }))
+            .on_click(cx.listener(|app, _, _, cx| app.toggle_autoplay(cx)));
+        let lists = if tabbed { self.queue_tabs(cx) } else { div() };
+        div().flex().flex_none().items_center().gap(px(8.)).child(lists.flex_1()).child(button)
+    }
+
+    /// The two lists of the Up next panel, offered when the play history is kept.
+    fn queue_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let mut bar = div().flex().flex_none().gap(px(4.));
+        for (history, name, tag) in [(false, "Playing Next", "queue-tab-next"), (true, "History", "queue-tab-history")] {
+            let on = self.queue_history_tab == history;
+            bar = bar.child(
+                div()
+                    .id(tag)
+                    .debug_selector(move || tag.into())
+                    .flex_1()
+                    .flex()
+                    .justify_center()
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .text_color(tok(LABEL))
+                    .when(on, |d| d.bg(white(0.1)))
+                    .when(!on, |d| d.hover(|s| s.bg(tok(FILL_HOVER))))
+                    .child(crate::i18n::tr(name))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.queue_history_tab = history;
+                        cx.notify();
+                    })),
+            );
+        }
+        bar
+    }
+
+    /// The cover of a song listed in the panel. One not seen yet is noted in `missing`, for [`Self::fetch_covers`].
+    fn panel_cover(&self, item: &Item, missing: &mut Vec<String>) -> Option<std::path::PathBuf> {
+        let url = &item.artwork.as_ref()?.url;
+        match self.panel_art.get(url) {
+            Some(file) => file.clone(),
+            None => {
+                missing.push(url.clone());
+                None
+            }
+        }
+    }
+
+    /// Downloads the panel's missing covers, one at a time. Each is asked for once in a run.
+    fn fetch_covers(&mut self, missing: Vec<String>, cx: &mut Context<Self>) {
+        if missing.is_empty() {
+            return;
+        }
+        for url in &missing {
+            self.panel_art.insert(url.clone(), None);
+        }
+        cx.spawn(async move |this, cx| {
+            for url in missing {
+                let asked = url.clone();
+                let file = cx.background_executor().spawn(async move { crate::load::art_file(&asked) }).await;
+                let alive = this.update(cx, |app, cx| {
+                    app.panel_art.insert(url, file);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+/// A line said in place of an empty list of the panel.
+fn panel_note(text: &str) -> Div {
+    div().pt(px(24.)).w_full().flex().justify_center().text_size(px(13.)).text_color(white(0.5)).child(crate::i18n::tr(text))
+}
+
+/// A song in the panel: cover, name over artist, length.
+fn queue_row(item: &Item, cover: Option<std::path::PathBuf>) -> Div {
+    let thumb = div().size(px(40.)).flex_none().rounded(px(crate::theme::R_THUMB)).overflow_hidden().bg(tok(FILL_ROW));
+    let thumb = match cover {
+        Some(file) => {
+            thumb.child(img(file).size(px(40.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover))
+        }
+        None => thumb,
+    };
+    div()
+        .h(px(QUEUE_ROW))
+        .flex_none()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(6.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(tok(FILL_HOVER)))
+        .child(thumb)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tok(LABEL))
+                        .truncate()
+                        .child(item.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(white(0.5))
+                        .truncate()
+                        .child(item.subtitle.clone().unwrap_or_default()),
+                ),
+        )
+        .child(div().text_size(px(11.)).text_color(white(0.5)).child(item.duration_ms.map(clock).unwrap_or_default()))
 }
 
 /// A row of the lyrics list: a line, or a silent stretch drawn as three breathing dots.

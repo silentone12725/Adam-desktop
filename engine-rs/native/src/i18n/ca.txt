@@ -407,7 +407,7 @@
 406|Sincronització de la biblioteca
 407|Sincronitza ara
 408|Mostra al tauler A continuació
-409|Mostra les cançons recents a sobre de les següents
+409|Mostra les cançons recents en una pestanya Historial
 410|Enllaços d'Apple Music
 411|Els enllaços adam:// sempre funcionen
 412|Activa'n un per obrir aquests enllaços amb Adam
@@ -671,3 +671,4 @@
 670|la baixada està incompleta
 671|la baixada no coincideix amb la versió
 672|no s’ha pogut iniciar l’actualització
+673|No hi ha cançons recents.

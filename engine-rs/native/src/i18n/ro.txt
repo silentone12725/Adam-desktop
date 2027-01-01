@@ -407,7 +407,7 @@
 406|Sincronizează biblioteca
 407|Sincronizează acum
 408|Arată în panoul Urmează
-409|Arată piesele redate recent deasupra celor următoare
+409|Afișează melodiile redate recent într-o filă Istoric
 410|Linkuri Apple Music
 411|Linkurile adam:// funcționează mereu
 412|Activează unul pentru a deschide acele linkuri cu Adam
@@ -671,3 +671,4 @@
 670|descărcarea este incompletă
 671|descărcarea nu corespunde versiunii
 672|actualizarea nu a putut fi pornită
+673|Nicio melodie redată recent.

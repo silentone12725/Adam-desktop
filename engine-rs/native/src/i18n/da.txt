@@ -407,7 +407,7 @@
 406|Synkroniser bibliotek
 407|Synkroniser nu
 408|Vis i panelet Næste
-409|Viser senest afspillede sange over de næste
+409|Vis nyligt afspillede sange under fanen Historik
 410|Apple Music-links
 411|adam://-links virker altid
 412|Slå en til for at åbne de links med Adam
@@ -671,3 +671,4 @@
 670|overførslen er ufuldstændig
 671|overførslen passer ikke til udgivelsen
 672|opdateringen kunne ikke startes
+673|Ingen nyligt afspillede sange.

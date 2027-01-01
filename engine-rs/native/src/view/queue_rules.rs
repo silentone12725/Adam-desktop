@@ -62,7 +62,7 @@ impl App {
         } else {
             self.queue_pos + 1 < n
         };
-        in_list || self.repeat == 1 || self.has_next_list()
+        in_list || self.repeat == 1 || self.has_next_list() || self.station_feed().is_some()
     }
 
     /// Moves to the queue entry `to`, chosen by hand: under shuffle the one left counts as played.

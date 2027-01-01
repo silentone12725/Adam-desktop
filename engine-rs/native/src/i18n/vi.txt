@@ -407,7 +407,7 @@
 406|Đồng bộ thư viện
 407|Đồng bộ ngay
 408|Hiện trong bảng Tiếp theo
-409|Hiện bài vừa phát phía trên bài tiếp theo
+409|Hiện bài hát phát gần đây trong thẻ Lịch sử
 410|Liên kết Apple Music
 411|Liên kết adam:// luôn hoạt động
 412|Bật để mở các liên kết đó bằng Adam
@@ -671,3 +671,4 @@
 670|tệp tải xuống chưa đầy đủ
 671|tệp tải xuống không khớp với bản phát hành
 672|không khởi động được bản cập nhật
+673|Chưa có bài hát được phát gần đây.

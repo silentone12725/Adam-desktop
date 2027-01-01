@@ -18,6 +18,7 @@ mod mini;
 mod pip;
 mod scroll;
 mod history;
+mod autoplay;
 mod framing;
 mod shared_faces;
 mod soft_head;
@@ -337,6 +338,13 @@ pub struct App {
     vol_button: gpui::Bounds<gpui::Pixels>,
     /// The right-hand panel: 0 closed, 1 Up next, 2 Lyrics.
     panel: u8,
+    /// The station autoplay took songs from, and the songs it added to the queue.
+    autoplay_id: Option<String>,
+    autoplay_added: std::collections::HashSet<String>,
+    /// The Up next panel shows what was played, not what comes next.
+    queue_history_tab: bool,
+    /// The covers of the songs listed in that panel, by picture address; `None` while one is fetched (or failed).
+    panel_art: std::collections::HashMap<String, Option<std::path::PathBuf>>,
     lyrics: Vec<load::LyricLine>,
     /// 0 nothing asked, 1 loading, 2 done.
     lyrics_state: u8,
@@ -748,6 +756,10 @@ impl App {
             vol_bar: Default::default(),
             vol_button: Default::default(),
             panel: 0,
+            queue_history_tab: false,
+            autoplay_id: None,
+            autoplay_added: Default::default(),
+            panel_art: Default::default(),
             lyrics: Vec::new(),
             lyrics_state: 0,
             lyric_scroll: Default::default(),
@@ -1656,8 +1668,11 @@ impl App {
             return;
         }
         // A station never ends: ask Apple for more songs when few are left, and wait for them at the very end.
-        if delta > 0 && self.station.is_some() && self.queue_pos + 3 >= n {
-            let at_end = self.queue_pos + 1 >= n;
+        if delta > 0
+            && self.station_feed().is_some()
+            && if self.station.is_some() { self.queue_pos + 3 >= n } else { self.songs_left() <= 2 }
+        {
+            let at_end = if self.station.is_some() { self.queue_pos + 1 >= n } else { self.songs_left() == 0 };
             self.station_refill(at_end, cx);
             if at_end {
                 return;
@@ -1698,9 +1713,9 @@ impl App {
         self.start_track(&item, cx);
     }
 
-    /// Appends the station's next songs to the queue; with `then_play`, goes on to the next song once they arrive.
+    /// Appends the next songs of the station (or autoplay) to the queue; with `then_play`, goes on to the next song once they arrive.
     fn station_refill(&mut self, then_play: bool, cx: &mut Context<Self>) {
-        let Some(id) = self.station.clone() else { return };
+        let Some(id) = self.station_feed() else { return };
         if self.station_fetching || self.station_retry.is_some_and(|t| t > std::time::Instant::now()) {
             return;
         }
@@ -1710,23 +1725,22 @@ impl App {
                 .background_executor()
                 .spawn({
                     let id = id.clone();
-                    async move { load::station_more(&id) }
+                    async move {
+                        match id.strip_prefix(autoplay::SEED) {
+                            Some(seed) => load::autoplay_station(seed),
+                            None => load::station_more(&id).map(|songs| (id.clone(), songs)),
+                        }
+                    }
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.station_fetching = false;
-                if app.station.as_deref() != Some(id.as_str()) {
+                if app.station_feed().as_deref() != Some(id.as_str()) {
                     return;
                 }
-                let before = app.queue.len();
-                for i in more.unwrap_or_default() {
-                    if !app.queue.iter().any(|q| q.id == i.id) {
-                        app.queue.push(i);
-                    }
-                }
+                let added = more.is_ok_and(|(station, songs)| app.add_from_feed(&station, songs));
                 // Nothing new (offline, refused, or only repeats): wait before asking again. Going on now would ask
                 // at once, and again, without end.
-                let added = app.queue.len() > before;
                 app.station_retry = (!added).then(|| std::time::Instant::now() + Duration::from_secs(10));
                 if then_play && (added || app.queue_pos + 1 < app.queue.len()) {
                     app.skip(1, cx);
@@ -2319,6 +2333,7 @@ impl App {
                                 // The engine went on to the song it held behind this one.
                                 app.gapless_adopt(cx);
                             } else if !c.ended {
+                                app.autoplay_tick(cx);
                                 app.gapless_tick(c.pos_ms, c.len_ms, cx);
                             }
                             let Some(n) = app.now.as_mut() else { return true };

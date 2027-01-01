@@ -407,7 +407,7 @@
 406|Sinkronizacija medijateke
 407|Sinkroniziraj
 408|Prikaži na ploči Slijedi
-409|Prikazuje nedavno reproducirane pjesme iznad sljedećih
+409|Prikaži nedavno reproducirane pjesme na kartici Povijest
 410|Apple Music poveznice
 411|Poveznice adam:// uvijek rade
 412|Uključite za otvaranje tih poveznica u Adamu
@@ -671,3 +671,4 @@
 670|preuzimanje nije potpuno
 671|preuzimanje ne odgovara izdanju
 672|ažuriranje nije bilo moguće pokrenuti
+673|Nema nedavno reproduciranih pjesama.

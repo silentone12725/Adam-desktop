@@ -407,7 +407,7 @@
 406|Synkronoi kirjasto
 407|Synkronoi nyt
 408|Näytä Seuraavaksi-paneelissa
-409|Näyttää äskettäin toistetut kappaleet seuraavien yläpuolella
+409|Näytä äskettäin toistetut kappaleet Historia-välilehdellä
 410|Apple Music -linkit
 411|adam://-linkit toimivat aina
 412|Ota käyttöön avataksesi linkit Adamilla
@@ -671,3 +671,4 @@
 670|lataus on keskeneräinen
 671|lataus ei vastaa julkaisua
 672|päivitystä ei voitu käynnistää
+673|Ei äskettäin toistettuja kappaleita.

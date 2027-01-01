@@ -407,7 +407,7 @@
 406|Synchronizácia knižnice
 407|Synchronizovať
 408|Zobraziť na paneli Ďalšie
-409|Zobrazí nedávno prehrané skladby nad nasledujúcimi
+409|Zobraziť nedávno prehrané skladby na karte História
 410|Odkazy Apple Music
 411|Odkazy adam:// fungujú vždy
 412|Zapnutím sa tieto odkazy otvoria v Adamovi
@@ -671,3 +671,4 @@
 670|sťahovanie nie je úplné
 671|stiahnutý súbor nezodpovedá vydaniu
 672|aktualizáciu sa nepodarilo spustiť
+673|Žiadne nedávno prehrané skladby.

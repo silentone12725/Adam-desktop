@@ -279,7 +279,7 @@ pub(super) const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Toggle(
                         "history",
                         "Show in Up Next panel",
-                        "Show recently played songs above what’s up next",
+                        "Show recently played songs in a History tab",
                         false,
                     ),
                     Action("Clear history", "Clear"),

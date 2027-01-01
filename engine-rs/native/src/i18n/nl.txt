@@ -407,7 +407,7 @@
 406|Bibliotheek synchroniseren
 407|Synchroniseer nu
 408|Tonen in het paneel Volgende
-409|Toont onlangs afgespeelde nummers boven de volgende
+409|Onlangs afgespeelde nummers op een tabblad Geschiedenis tonen
 410|Apple Music-links
 411|adam://-links werken altijd
 412|Zet er een aan om die links met Adam te openen
@@ -671,3 +671,4 @@
 670|de download is onvolledig
 671|de download komt niet overeen met de release
 672|de update kon niet worden gestart
+673|Geen onlangs afgespeelde nummers.

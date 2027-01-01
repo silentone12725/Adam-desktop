@@ -407,7 +407,7 @@
 406|Sinkronkan perpustakaan
 407|Sinkronkan sekarang
 408|Tampilkan di panel Berikutnya
-409|Tampilkan lagu yang baru diputar di atas lagu berikutnya
+409|Tampilkan lagu yang baru diputar di tab Riwayat
 410|Tautan Apple Music
 411|Tautan adam:// selalu berfungsi
 412|Aktifkan untuk membuka tautan itu dengan Adam
@@ -671,3 +671,4 @@
 670|unduhan belum lengkap
 671|unduhan tidak cocok dengan rilis
 672|pembaruan tidak dapat dimulai
+673|Belum ada lagu yang diputar.

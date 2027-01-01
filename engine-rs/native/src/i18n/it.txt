@@ -407,7 +407,7 @@
 406|Sincronizza libreria
 407|Sincronizza ora
 408|Mostra nel pannello In coda
-409|Mostra i brani recenti sopra quelli successivi
+409|Mostra i brani recenti in un pannello Cronologia
 410|Link di Apple Music
 411|I link adam:// funzionano sempre
 412|Attivane uno per aprire quei link con Adam
@@ -671,3 +671,4 @@
 670|il download è incompleto
 671|il download non corrisponde alla versione
 672|impossibile avviare l’aggiornamento
+673|Nessun brano recente.

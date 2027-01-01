@@ -407,7 +407,7 @@
 406|Synchronizacja biblioteki
 407|Synchronizuj teraz
 408|Pokazuj w panelu Następne
-409|Pokazuje ostatnio odtwarzane utwory nad następnymi
+409|Pokazuj ostatnio odtwarzane utwory na karcie Historia
 410|Łącza Apple Music
 411|Łącza adam:// działają zawsze
 412|Włącz, aby otwierać te łącza w Adamie
@@ -671,3 +671,4 @@
 670|pobieranie jest niekompletne
 671|pobrany plik nie zgadza się z wydaniem
 672|nie udało się uruchomić aktualizacji
+673|Brak ostatnio odtwarzanych utworów.

@@ -407,7 +407,7 @@
 406|Synkroniser bibliotek
 407|Synkroniser nå
 408|Vis i panelet Neste
-409|Viser nylig spilte sanger over de neste
+409|Vis nylig avspilte sanger i en Historikk-fane
 410|Apple Music-lenker
 411|adam://-lenker virker alltid
 412|Slå på en for å åpne de lenkene med Adam
@@ -671,3 +671,4 @@
 670|nedlastingen er ufullstendig
 671|nedlastingen samsvarer ikke med utgivelsen
 672|oppdateringen kunne ikke startes
+673|Ingen nylig avspilte sanger.

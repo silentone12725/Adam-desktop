@@ -407,7 +407,7 @@
 406|Synchroniser la bibliothèque
 407|Synchroniser
 408|Afficher dans le panneau À suivre
-409|Affiche les morceaux récents au-dessus des suivants
+409|Afficher les morceaux récents dans un onglet Historique
 410|Liens Apple Music
 411|Les liens adam:// fonctionnent toujours
 412|Activez-en un pour ouvrir ces liens avec Adam
@@ -671,3 +671,4 @@
 670|le téléchargement est incomplet
 671|le téléchargement ne correspond pas à la version
 672|la mise à jour n’a pas pu démarrer
+673|Aucun morceau récent.

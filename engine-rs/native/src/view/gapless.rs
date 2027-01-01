@@ -111,7 +111,8 @@ impl App {
         if waiting || !item.kind.contains("song") {
             return;
         }
-        let fade = fade_ms(&cur, &item, self.station.is_some());
+        let from_station = self.station.is_some() || self.autoplay_added.contains(&item.id);
+        let fade = fade_ms(&cur, &item, from_station);
         let lead = LEAD_MS.max(i64::from(fade) + 12_000);
         if len_ms - pos_ms > lead || pos_ms < 1500 {
             return;

@@ -407,7 +407,7 @@
 406|Médiatár szinkronizálása
 407|Szinkronizálás most
 408|Megjelenítés a Következik panelen
-409|A nemrég lejátszott dalokat a következők felett mutatja
+409|A nemrég lejátszott dalok megjelenítése az Előzmények lapon
 410|Apple Music hivatkozások
 411|Az adam:// hivatkozások mindig működnek
 412|Kapcsoljon be egyet, hogy az Adam nyissa meg ezeket
@@ -671,3 +671,4 @@
 670|a letöltés hiányos
 671|a letöltés nem egyezik a kiadással
 672|a frissítést nem sikerült elindítani
+673|Nincsenek nemrég lejátszott dalok.

@@ -56,6 +56,7 @@ impl App {
         self.queue = songs;
         self.queue_pos = pos;
         self.station = station;
+        self.reset_autoplay();
         self.shuffle_trail.clear();
         self.up_next.clear();
     }
@@ -94,6 +95,7 @@ impl App {
         self.queue_pos = if delta > 0 { 0 } else { list.songs.len().saturating_sub(1) };
         self.queue = list.songs;
         self.station = list.station;
+        self.reset_autoplay();
         self.shuffle_trail.clear();
         self.up_next.clear();
         true
