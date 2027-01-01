@@ -3537,7 +3537,6 @@ impl App {
         let main = main
             .child(body)
             .child(top.absolute().top_0().left_0())
-            .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .child(circle)
             .child(self.downloads_button(cx));
         crate::theme::set_light(match crate::prefs::get_str("appearance").as_deref() {
@@ -3615,6 +3614,8 @@ impl App {
             .child(main)
             // The full view covers the panel, and the two share the lyrics' scroll position.
             .children((self.panel > 0 && !full).then(|| self.side_panel(cx)))
+            // After the panel, so that the player bar lies over it and is never hidden; menus and sheets come later still.
+            .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .on_key_down(cx.listener(Self::shell_key));
         let root = if full {
             root.child(gpui::deferred(self.now_playing_layer(window, cx)).with_priority(4))
@@ -5287,7 +5288,9 @@ impl App {
             .min_h_0()
             .overflow_y_scroll()
             .flex()
-            .flex_col();
+            .flex_col()
+            // The player bar lies over the panel's foot: the last rows scroll up clear of it.
+            .pb(px(48.));
         let tabbed = self.panel == 1 && crate::prefs::get_bool("history", false);
         let history = tabbed && self.queue_history_tab;
         let mut covers = Vec::new();
@@ -5335,7 +5338,8 @@ impl App {
             }
             body = body.child(gap(waiting - near.end));
                 } else {
-            body = self.lyrics_body(body, LyricLook::PANEL, cx);
+            // Lyrics never stop scrolling, so room at their end would not do: the list itself ends above the player bar.
+            body = self.lyrics_body(body, LyricLook::PANEL, cx).mb(px(40.));
         }
         self.fetch_covers(covers, cx);
         div()
