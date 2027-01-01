@@ -55,7 +55,12 @@ impl App {
 
     /// Called while a song plays: with autoplay on, the songs to follow are fetched before the queue runs out.
     pub(super) fn autoplay_tick(&mut self, cx: &mut Context<Self>) {
-        if self.station.is_none() && self.songs_left() <= LOW && self.station_feed().is_some() {
+        // A station has no end, however its last songs were reached: a press on one in Up next passes no Next.
+        let low = match &self.station {
+            Some(_) => self.now.is_some() && self.queue_pos + 3 >= self.queue.len(),
+            None => self.songs_left() <= LOW,
+        };
+        if low && self.station_feed().is_some() {
             self.station_refill(false, cx);
         }
     }

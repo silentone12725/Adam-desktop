@@ -177,6 +177,22 @@ fn a_station_asks_for_more_songs_when_it_runs_low(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_station_goes_on_when_its_last_song_is_pressed(cx: &mut TestAppContext) {
+    let _net = nettest::start(true, |_, p| server(p));
+    let _e = engine(Arc::new(AtomicBool::new(false)));
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.station = Some("ra.1".into());
+        a.queue = vec![item("songs", 1), item("songs", 2)];
+        a.now = Some(playing_now(2));
+        a.jump_to(1);
+        a.autoplay_tick(cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.queue.len() > 2, "more songs without pressing Next"));
+}
+
+#[gpui::test]
 fn a_favourite_is_undone_when_apple_refuses(cx: &mut TestAppContext) {
     let net = nettest::start(true, |m, p| if m == "POST" && p.contains("favorites") { (500, b"no".to_vec()) } else { server(p) });
     let (app, cx) = open(cx);
