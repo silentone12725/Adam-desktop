@@ -19,6 +19,7 @@ mod pip;
 mod scroll;
 mod history;
 mod autoplay;
+mod lazy;
 mod framing;
 mod shared_faces;
 mod soft_head;
@@ -344,6 +345,7 @@ pub struct App {
     /// The Up next panel shows what was played, not what comes next.
     queue_history_tab: bool,
     /// The covers of the songs listed in that panel, by picture address; `None` while one is fetched (or failed).
+    lazy: lazy::Lazy,
     panel_art: std::collections::HashMap<String, Option<std::path::PathBuf>>,
     lyrics: Vec<load::LyricLine>,
     /// 0 nothing asked, 1 loading, 2 done.
@@ -759,6 +761,7 @@ impl App {
             queue_history_tab: false,
             autoplay_id: None,
             autoplay_added: Default::default(),
+            lazy: Default::default(),
             panel_art: Default::default(),
             lyrics: Vec::new(),
             lyrics_state: 0,
@@ -994,7 +997,6 @@ impl App {
                         .map_err(|e| format!("{e:#}"))
                 })
                 .await;
-            let first = result.as_ref().ok().cloned();
             let _ = this.update(cx, |app, cx| {
                 // A newer ask has taken over: drop this answer.
                 if app.fetch_gen != asked {
@@ -1017,43 +1019,6 @@ impl App {
                 }
                 cx.notify();
             });
-            // Lazy loading: the pictures below the fold arrive two sections at a time, then, on the library's long
-            // lists, those past each section's first hundred.
-            let Some(mut cur) = first else { return };
-            let total = cur.page.sections.len();
-            let longest = match source {
-                Source::Library(_) => cur.page.sections.iter().map(|s| s.items.len()).max().unwrap_or(0),
-                _ => 0,
-            };
-            let batches = (load::EAGER_SECTIONS..total)
-                .step_by(2)
-                .map(Ok)
-                .chain((100..longest).step_by(100).map(Err));
-            for batch in batches {
-                let page = cur.clone();
-                let more = cx
-                    .background_executor()
-                    .spawn(async move {
-                        match batch {
-                            Ok(section) => load::more_art(&page.page, section, 2),
-                            Err(from) => load::more_item_art(&page.page, from),
-                        }
-                    })
-                    .await;
-                let mut art = cur.art.clone();
-                art.extend(more);
-                cur = Arc::new(Loaded {
-                    page: cur.page.clone(),
-                    art,
-                    loved: cur.loved.clone(),
-                });
-                let next = cur.clone();
-                let src = source.clone();
-                let wanted = this.update(cx, |app, cx| app.take_art(&src, next, cx));
-                if !matches!(wanted, Ok(true)) {
-                    return;
-                }
-            }
         })
         .detach();
     }
@@ -3051,7 +3016,11 @@ fn art(loaded: &Loaded, item: &Item, hero: bool) -> Option<std::path::PathBuf> {
     } else {
         item.artwork.as_ref()
     };
-    a.and_then(|a| loaded.art.get(&a.url)).cloned()
+    a.and_then(|a| {
+        lazy::drawn(&a.url);
+        loaded.art.get(&a.url)
+    })
+    .cloned()
 }
 
 fn picture(loaded: &Loaded, item: &Item, w: f32, h: f32, hero: bool, radius: f32) -> Div {
@@ -3494,7 +3463,9 @@ impl Render for App {
         self.away = !window.is_window_active();
         let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
         pictures.update(cx, |p, cx| p.next_frame(window, cx));
+        lazy::new_frame();
         let window_body = gpui::image_cache(pictures).size_full().child(self.render_window(window, cx));
+        self.pump_art(cx);
         div()
             .size_full()
             .on_drop(cx.listener(|app, dropped: &gpui::ExternalPaths, _, cx| app.open_files(dropped.paths().to_vec(), cx)))

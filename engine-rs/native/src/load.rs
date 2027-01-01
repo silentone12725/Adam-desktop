@@ -1,6 +1,6 @@
 //! Fetching a page and its pictures, off the UI thread.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -449,7 +449,7 @@ fn add_cached_songs(body: &mut Value, ids: &[String], get: &Get) {
     *data = Value::Array(all);
 }
 
-/// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
+/// Fetches a page. Only its first `eager` sections wait for their pictures (see `art_for` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     load_how(source, eager, How::Whole)
 }
@@ -1006,7 +1006,9 @@ fn load_how(source: &Source, eager: usize, how: How) -> Result<Loaded> {
         }
         Source::Local => unreachable!("answered above"),
     };
-    let art = fetch_art(&page, 0, eager, 0, if first { FIRST_SCREEN } else { 100 }, how != How::Saved);
+    // Only what a window holds is waited for; the rest is fetched as it is drawn. A saved page takes what is on disk.
+    let most = if how == How::Saved { 100 } else { FIRST_SCREEN };
+    let art = fetch_art(&page, eager, most, how != How::Saved, None, 16);
     let loved = if first || !matches!(source, Source::Library("songs")) {
         Default::default()
     } else {
@@ -1173,14 +1175,9 @@ fn change(method: &str, path: &str, body: Option<&str>) -> bool {
     curl_private(&mut c, &account_headers(&dev, &user)).map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
-pub fn more_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, start, count, 0, 100, true)
-}
-
-/// The pictures of every section's items from `from`, the next hundred: a long library list takes several.
-pub fn more_item_art(page: &Page, from: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, 0, usize::MAX, from, 100, true)
+/// The page's pictures among `urls`, downloaded (or found on disk), `workers` at a time: for lazy loading.
+pub fn art_for(page: &Page, urls: &HashSet<String>, workers: usize) -> HashMap<String, PathBuf> {
+    fetch_art(page, usize::MAX, usize::MAX, true, Some(urls), workers)
 }
 
 /// An answer younger than this is served without asking Apple.
@@ -1370,11 +1367,11 @@ pub fn art_url(template: &str, size: &str) -> String {
 /// "Top Picks" cards, square for everything else.
 fn fetch_art(
     page: &Page,
-    start: usize,
     count: usize,
-    from: usize,
     most: usize,
     fetch: bool,
+    only: Option<&HashSet<String>>,
+    workers: usize,
 ) -> HashMap<String, PathBuf> {
     prune_caches();
     let dir = cache_dir();
@@ -1382,6 +1379,9 @@ fn fetch_art(
     let mut wanted: Vec<(String, &'static str)> = Vec::new();
     // A picture used twice is asked for once, at the larger of two square sizes.
     let mut want = |url: &str, size: &'static str| {
+        if only.is_some_and(|o| !o.contains(url)) {
+            return;
+        }
         let square = |s: &str| SQUARES.iter().position(|(_, n)| *n == s);
         match wanted.iter_mut().find(|(u, _)| u == url) {
             Some((_, had)) => {
@@ -1404,8 +1404,8 @@ fn fetch_art(
     {
         want(&a.url, artist_size(a));
     }
-    for s in page.sections.iter().skip(start).take(count) {
-        for i in s.items.iter().skip(from).take(most) {
+    for s in page.sections.iter().take(count) {
+        for i in s.items.iter().take(most) {
             if s.kind == SectionKind::Bricks {
                 // A brick is drawn from the wide editorial picture, 16:9.
                 if let Some(a) = i.hero_artwork.as_ref().or(i.artwork.as_ref()) {
@@ -1453,7 +1453,7 @@ fn fetch_art(
     let out = std::sync::Mutex::new(HashMap::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for _ in 0..16 {
+        for _ in 0..workers.min(wanted.len()) {
             s.spawn(|| {
                 let ctx = Context::background();
                 loop {
@@ -2881,7 +2881,7 @@ pub(crate) mod net_tests {
         let page = load(&Source::New, 6).unwrap();
         assert!(!page.art.is_empty());
         let after = n.seen.lock().unwrap().len();
-        let again = more_art(&page.page, 0, 6);
+        let again = art_for(&page.page, &page.art.keys().cloned().collect(), 4);
         assert_eq!(again.len(), page.art.len());
         let fetched_again = n.seen.lock().unwrap().len() - after;
         assert!(fetched_again < after, "files on disk are not fetched again ({fetched_again} of {after})");
