@@ -658,3 +658,16 @@
 657|Hora
 658|Minuto
 659|AM ou PM
+660|esta compilação não tem chave de atualização
+661|a assinatura da atualização não é válida
+662|manifesto de atualização ilegível
+663|versão ilegível no manifesto de atualização
+664|ficheiro ilegível no manifesto de atualização
+665|o manifesto de atualização é de outro canal
+666|não foi possível ler a resposta do GitHub
+667|não foi possível guardar a atualização
+668|a transferência parou
+669|a transferência é maior do que a versão indica
+670|a transferência está incompleta
+671|a transferência não corresponde à versão
+672|não foi possível iniciar a atualização

@@ -35,9 +35,28 @@ pub fn available() -> bool {
     library().is_some()
 }
 
-/// Puts the blur behind `window`. Call on the window's own thread.
+/// Asks Windows 11 for its rounded corners (older Windows refuses, which is fine). Call on the window's own thread.
+pub fn round(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
+    let preference = DWMWCP_ROUND;
+    // SAFETY: the handle of a live window of this thread, and a value of the size given.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(h.hwnd.get() as *mut _),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const preference).cast(),
+            std::mem::size_of_val(&preference) as u32,
+        );
+    }
+}
+
+/// Rounds `window` and puts the blur behind it. Call on the window's own thread.
 pub fn attach(window: &gpui::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    round(window);
     let Some((set, remove)) = library() else {
         log::warn!("composition-backdrop.dll not found: keeping the system acrylic");
         return;

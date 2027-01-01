@@ -658,3 +658,16 @@
 657|Hora
 658|Minuto
 659|AM o PM
+660|esta compilación no tiene clave de actualización
+661|la firma de la actualización no es válida
+662|no se puede leer el manifiesto de la actualización
+663|no se puede leer la versión del manifiesto de la actualización
+664|el manifiesto de la actualización tiene un archivo ilegible
+665|el manifiesto de la actualización es de otro canal
+666|no se pudo leer la respuesta de GitHub
+667|no se pudo guardar la actualización
+668|la descarga se detuvo
+669|la descarga es mayor de lo que indica la versión
+670|la descarga está incompleta
+671|la descarga no coincide con la versión
+672|no se pudo iniciar la actualización

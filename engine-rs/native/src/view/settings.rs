@@ -6,6 +6,7 @@ use gpui::prelude::*;
 use gpui::*;
 
 use super::App;
+use super::keyboard::Layer;
 use super::figma::white;
 use crate::theme::px;
 use crate::theme::*;
@@ -61,7 +62,10 @@ fn wired(row: &Row) -> bool {
 const LIMITS_MB: [i64; 6] = [250, 500, 1000, 2000, 5000, 10000];
 const TTLS_DAYS: [i64; 5] = [0, 7, 30, 90, 365];
 
-pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
+#[cfg(test)]
+pub(super) const TAB_COUNT: usize = TABS.len();
+
+pub(super) const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     (
         "Overview",
         &[
@@ -409,11 +413,12 @@ impl App {
 
     pub(super) fn settings_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let tab = self.settings?;
+        self.stops.clear(Layer::Page);
         let accent = rgb(0xfc3c44);
         let mut tabs = div().w(px(190.)).flex_none().p(px(10.)).flex().flex_col().gap(px(2.));
         for (i, (name, _)) in TABS.iter().enumerate() {
             tabs = tabs.child(
-                div()
+                self.stop(format!("st-tab-{i}"), div()
                     .id(("st-tab", i))
                     .debug_selector(move || format!("st-tab-{i}"))
                     .h(px(30.))
@@ -433,7 +438,7 @@ impl App {
                         app.forget_armed = false;
                         app.refresh_settings(cx);
                         cx.notify();
-                    })),
+                    })), cx),
             );
         }
         let mut page = div()
@@ -484,7 +489,7 @@ impl App {
                 };
                 card = card.child(line(
                     div().text_size(px(13.)).child(who),
-                    div()
+                    self.stop("st-acct", div()
                         .id("st-acct")
                         .h(px(24.))
                         .px(px(12.))
@@ -504,8 +509,7 @@ impl App {
                                 app.settings = None;
                                 app.open_signin(window, cx);
                             }
-                        }))
-                        .into_any_element(),
+                        })), cx).into_any_element(),
                 ));
                 // Only AAC wanted: Apple's own page will do. Not offered once signed in through the app.
                 if !self.signed_in || self.web_only {
@@ -521,7 +525,7 @@ impl App {
                         .child(div().text_size(px(13.)).child(crate::i18n::tr("Web sign-in")))
                         .child(div().text_size(px(11.)).text_color(white(0.5)).child(crate::i18n::tr(note)));
                     let button = action.map(|action| {
-                        div()
+                        self.stop("st-web", div()
                             .id("st-web")
                             .h(px(24.))
                             .px(px(12.))
@@ -538,7 +542,7 @@ impl App {
                                 } else {
                                     app.web_sign_in(cx);
                                 }
-                            }))
+                            })), cx)
                     });
                     card = card.child(line(text, button.map_or_else(|| div().into_any_element(), |b| b.into_any_element())));
                 }
@@ -563,6 +567,7 @@ impl App {
                 // The schedule's own rows wait for the schedule to be on.
                 let off = matches!(row, Value("Repeat" | "Day", _) | Live("upd-time")) && !super::update_ui::scheduled();
                 let live = wired(row) && !off;
+                let mark = self.stops.len(Layer::Page);
                 let el: Div = match row {
                     Toggle(id, label, s, default) => {
                         let on = toggle_on(self, id, *default);
@@ -577,7 +582,7 @@ impl App {
                                     let on = id.strip_prefix("link_").is_some_and(|l| self.link_active.contains(&l));
                                     if on { format!("{s} · {}", crate::i18n::tr("active")) } else { s }
                                 })),
-                            div()
+                            self.stop(format!("st-toggle-{id}"), div()
                                 .id(("st-toggle", si * 100 + ri))
                                 .debug_selector(move || format!("st-toggle-{id}"))
                                 .w(px(38.))
@@ -593,14 +598,13 @@ impl App {
                                 } else {
                                     0.
                                 })))
-                                .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(id, cx)))
-                                .into_any_element(),
+                                .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(id, cx))), cx).into_any_element(),
                         )
                     }
                     Value("Interface scale", _) => {
                         let cur = scale();
                         let step = |id: &'static str, label: &'static str, up: bool| {
-                            div()
+                            self.stop(id, div()
                                 .id(id)
                                 .size(px(22.))
                                 .flex()
@@ -620,7 +624,7 @@ impl App {
                                         ),
                                         cx,
                                     );
-                                }))
+                                })), cx)
                         };
                         let seg = div()
                             .flex()
@@ -651,7 +655,7 @@ impl App {
                     Value(label, _) if super::steppers::is_stepper(label) => {
                         let label: &'static str = label;
                         let step = |id: &'static str, text: &'static str, up: bool| {
-                            div()
+                            self.stop(format!("{id}-{label}"), div()
                                 .id((id, si * 100 + ri))
                                 .debug_selector(move || format!("{id}-{}", si * 100 + ri))
                                 .size(px(22.))
@@ -662,7 +666,7 @@ impl App {
                                 .bg(white(0.14))
                                 .cursor_pointer()
                                 .child(text)
-                                .on_click(cx.listener(move |app, _, _, cx| app.step_value(label, up, cx)))
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_value(label, up, cx))), cx)
                         };
                         line(
                             label_cell(label, self.hint(label)),
@@ -724,7 +728,7 @@ impl App {
                                     "Apple will see this computer as a new device"
                                 },
                             ),
-                            div()
+                            self.stop("st-forget", div()
                                 .id("st-forget")
                                 .debug_selector(|| "st-forget".into())
                                 .h(px(24.))
@@ -744,8 +748,7 @@ impl App {
                                         app.leave_account(true, cx);
                                     }
                                     cx.notify();
-                                }))
-                                .into_any_element(),
+                                })), cx).into_any_element(),
                         )
                     }
                     Live("engine") => div().flex().flex_col().children(self.engine_lines.iter().map(|(k, v)| {
@@ -775,7 +778,7 @@ impl App {
                     Live("mv-ttl") => {
                         let days = self.mv_cache.map_or(0, |m| m.ttl_days);
                         let step = |id: &'static str, label: &'static str, up: bool| {
-                            div()
+                            self.stop(id, div()
                                 .id(id)
                                 .debug_selector(move || id.to_string())
                                 .size(px(22.))
@@ -786,7 +789,7 @@ impl App {
                                 .bg(white(0.14))
                                 .cursor_pointer()
                                 .child(label)
-                                .on_click(cx.listener(move |app, _, _, cx| app.step_mv_ttl(up, cx)))
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_mv_ttl(up, cx))), cx)
                         };
                         line(
                             label_cell("Expiry", "Videos you haven’t watched in this long are removed"),
@@ -877,7 +880,7 @@ impl App {
                         if connected {
                             right = right
                                 .child(
-                                    div()
+                                    self.stop(on_id, div()
                                         .id(("st-social-on", si * 100 + ri))
                                         .debug_selector(move || format!("st-social-on-{}", si * 100 + ri))
                                         .w(px(38.))
@@ -893,23 +896,17 @@ impl App {
                                         } else {
                                             0.
                                         })))
-                                        .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(on_id, cx))),
+                                        .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(on_id, cx))), cx),
                                 )
-                                .child(
+                                .child(self.stop(format!("st-social-off-{which}"),
                                     button("st-social-off", "Disconnect")
-                                        .on_click(cx.listener(move |app, _, _, cx| app.social_disconnect(which, cx))),
+                                        .on_click(cx.listener(move |app, _, _, cx| app.social_disconnect(which, cx))), cx),
                                 );
                         } else if which == "lastfm" {
                             let pending = crate::social::lastfm_pending();
-                            right = right.child(
-                                button("st-social-go", if pending { "Finish" } else { "Connect" })
-                                    .on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))),
-                            );
+                            right = right.child(self.stop(format!("st-social-go-{which}"), button("st-social-go", if pending { "Finish" } else { "Connect" }).on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))), cx));
                         } else {
-                            right = right.child(
-                                button("st-social-go", "Paste token")
-                                    .on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))),
-                            );
+                            right = right.child(self.stop(format!("st-social-go-{which}"), button("st-social-go", "Paste token").on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))), cx));
                         }
                         line(
                             div()
@@ -931,7 +928,7 @@ impl App {
                             crate::i18n::tr("{} d").replacen("{}", &cur.ttl_days.to_string(), 1)
                         };
                         let step = |id: &'static str, label: &'static str, up: bool| {
-                            div()
+                            self.stop(format!("{id}-{limit}"), div()
                                 .id((id, si * 100 + ri))
                                 .debug_selector(move || format!("{id}-{}", si * 100 + ri))
                                 .size(px(22.))
@@ -942,7 +939,7 @@ impl App {
                                 .bg(white(0.14))
                                 .cursor_pointer()
                                 .child(label)
-                                .on_click(cx.listener(move |app, _, _, cx| app.step_cache(limit, up, cx)))
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_cache(limit, up, cx))), cx)
                         };
                         line(
                             if limit {
@@ -964,7 +961,7 @@ impl App {
                         let label_s: &'static str = label;
                         line(
                             label_cell(label, self.hint(label)),
-                            div()
+                            self.stop(format!("st-action-{label_s}"), div()
                                 .id(("st-action", si * 100 + ri))
                                 .h(px(24.))
                                 .px(px(12.))
@@ -975,11 +972,13 @@ impl App {
                                 .bg(white(0.14))
                                 .cursor_pointer()
                                 .child(crate::i18n::tr(btn))
-                                .on_click(cx.listener(move |app, _, _, cx| app.settings_action(label_s, cx)))
-                                .into_any_element(),
+                                .on_click(cx.listener(move |app, _, _, cx| app.settings_action(label_s, cx))), cx).into_any_element(),
                         )
                     }
                 };
+                if !live {
+                    self.stops.truncate(Layer::Page, mark);
+                }
                 card = card.child(if live {
                     el
                 } else {
@@ -1038,7 +1037,7 @@ impl App {
                             .child(crate::i18n::tr("Settings")),
                     )
                     .child(
-                        div()
+                        self.stop("st-close", div()
                             .id("st-close")
                             .size(px(24.))
                             .rounded_full()
@@ -1051,7 +1050,7 @@ impl App {
                             .on_click(cx.listener(|app, _, _, cx| {
                                 app.settings = None;
                                 cx.notify();
-                            })),
+                            })), cx),
                     ),
             )
             .child(
@@ -1083,6 +1082,9 @@ impl App {
                             super::keys::bind(id, &key);
                             app.key_capture = None;
                         }
+                        if app.key_capture.is_none() {
+                            app.stops.focus(&format!("key-{id}"), window, cx);
+                        }
                         cx.stop_propagation();
                         cx.notify();
                         return;
@@ -1091,14 +1093,10 @@ impl App {
                         cx.stop_propagation();
                         return;
                     }
-                    if ev.keystroke.key == "escape" && app.drop.open.take().is_some() {
+                    if ev.keystroke.key == "escape" && let Some(menu) = app.drop.open.take() {
+                        app.stops.focus(menu, window, cx);
                         cx.stop_propagation();
                         cx.notify();
-                        return;
-                    }
-                    // The one control of the page the keyboard reaches: the update time.
-                    if ev.keystroke.key == "tab" && app.settings == Some(0) && super::update_ui::scheduled() {
-                        window.focus(&app.upd_time_focus, cx);
                         return;
                     }
                     if ev.keystroke.key == "escape" {
@@ -1404,7 +1402,7 @@ impl App {
                                 "Control playback with the keyboard when the window is focused",
                             ))),
                     )
-                    .child(switch),
+                    .child(self.stop("keys-on", switch, cx)),
             )
             .children(super::keys::ACTIONS.iter().map(|(id, label, _)| {
                 let id: &'static str = id;
@@ -1415,24 +1413,24 @@ impl App {
                     super::keys::shown(&super::keys::binding(id))
                 };
                 row().child(div().text_size(px(13.)).child(crate::i18n::tr(label))).child(
-                    button(ElementId::from(id), shown)
+                    self.stop(format!("key-{id}"), button(ElementId::from(id), shown)
                         .debug_selector(move || format!("key-{id}"))
                         .when(waiting, |d| d.bg(rgb(0xfc3c44)))
                         .on_click(cx.listener(move |app, _, window, cx| {
                             app.key_capture = Some(id);
                             window.focus(&app.focus, cx);
                             cx.notify();
-                        })),
+                        })), cx),
                 )
             }))
             .child(row().child(
-                button("keys-reset".into(), crate::i18n::tr("Reset"))
+                self.stop("keys-reset", button("keys-reset".into(), crate::i18n::tr("Reset"))
                     .debug_selector(|| "keys-reset".into())
                     .on_click(cx.listener(|app, _, _, cx| {
                         super::keys::reset();
                         app.key_capture = None;
                         cx.notify();
-                    })),
+                    })), cx),
             ))
     }
 

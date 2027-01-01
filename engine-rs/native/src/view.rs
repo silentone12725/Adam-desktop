@@ -25,6 +25,7 @@ mod audio_settings;
 mod backup;
 mod dropdown;
 mod eq_ui;
+mod keyboard;
 mod keys;
 mod mv_local;
 mod names;
@@ -40,6 +41,7 @@ mod queue_rules;
 mod library_actions;
 mod settings;
 mod update_ui;
+mod tray_menu;
 mod wheel;
 pub mod shell;
 mod signin;
@@ -266,6 +268,8 @@ pub struct App {
     upd: update_ui::Updating,
     wheel: Option<wheel::Wheel>,
     upd_time_focus: gpui::FocusHandle,
+    /// The controls of the Settings sheet the keyboard walks.
+    stops: keyboard::Stops,
     /// The device identity, once Settings has read it.
     identity: Option<crate::engine::Identity>,
     /// The link schemes the system opens with this app.
@@ -702,6 +706,7 @@ impl App {
             upd: update_ui::Updating::new(crate::update::install::Kind::Manual),
             wheel: None,
             upd_time_focus: cx.focus_handle(),
+            stops: Default::default(),
             identity: None,
             link_active: Vec::new(),
             key_capture: None,

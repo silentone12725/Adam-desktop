@@ -191,13 +191,13 @@ impl App {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(step_button("xf-less", "−").on_click(cx.listener(|app, _, _, cx| {
+                    .child(self.stop("xf-less", step_button("xf-less", "−").on_click(cx.listener(|app, _, _, cx| {
                         app.set_audio_pref("crossfade_s", (fade_seconds() - 1).clamp(1, 12).into(), cx)
-                    })))
+                    })), cx))
                     .child(div().w(px(64.)).flex().justify_center().child(crate::i18n::tr("{} s").replacen("{}", &fade_seconds().to_string(), 1)))
-                    .child(step_button("xf-more", "+").on_click(cx.listener(|app, _, _, cx| {
+                    .child(self.stop("xf-more", step_button("xf-more", "+").on_click(cx.listener(|app, _, _, cx| {
                         app.set_audio_pref("crossfade_s", (fade_seconds() + 1).clamp(1, 12).into(), cx)
-                    })))
+                    })), cx))
                     .into_any_element();
             }
         };

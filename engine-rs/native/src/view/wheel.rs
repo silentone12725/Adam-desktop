@@ -404,6 +404,22 @@ fn paint_text(text: &str, at: Point<Pixels>, squash: f32, color: Hsla, window: &
     }
 }
 
+/// The button coming up over a drum whose middle is at `middle`, or anywhere else after a press on one.
+fn let_go(
+    middle: std::rc::Rc<std::cell::Cell<f32>>,
+    cx: &Context<App>,
+) -> impl Fn(&MouseUpEvent, &mut Window, &mut gpui::App) + use<> {
+    let app = cx.weak_entity();
+    move |ev, _, cx| {
+        let _ = app.update(cx, |app, cx| {
+            if let Some(w) = &mut app.wheel {
+                w.release(f32::from(ev.position.y) - middle.get(), crate::prefs::get_bool("reduce_motion", false));
+                cx.notify();
+            }
+        });
+    }
+}
+
 impl App {
     pub(super) fn open_wheel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = cx.focus_handle();
@@ -489,18 +505,9 @@ impl App {
                         }
                     }),
                 )
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(move |app, ev: &MouseUpEvent, _, cx| {
-                        if let Some(w) = &mut app.wheel {
-                            w.release(
-                                f32::from(ev.position.y) - middle.get(),
-                                crate::prefs::get_bool("reduce_motion", false),
-                            );
-                            cx.notify();
-                        }
-                    }),
-                )
+                .on_mouse_up(MouseButton::Left, let_go(middle.clone(), cx))
+                // Dragged past the popout's edge: the drum is let go there too, or it would rest between two rows.
+                .on_mouse_up_out(MouseButton::Left, let_go(middle.clone(), cx))
                 .on_scroll(cx.listener(move |app, ev: &ScrollEvent, _, cx| {
                     if let Some(w) = &mut app.wheel {
                         w.scrolled(n, ev.delta);
@@ -684,5 +691,96 @@ mod tests {
         assert!(day.half.is_none() && day.rows(2).is_empty());
         day.key("up", false);
         assert_eq!(day.minutes(), 0);
+    }
+
+    #[gpui::test]
+    fn the_pointer_turns_the_drums_in_the_window(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px};
+        let _g = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+        crate::prefs::set("update_schedule", true.into());
+        crate::prefs::set("update_time", 180.into());
+        let (app, cx) =
+            cx.add_window_view(|_, cx| super::super::App::bare(crate::load::Source::New, true, "T".into(), cx));
+        cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+        app.update_in(cx, |a, window, cx| {
+            a.settings = Some(0);
+            cx.notify();
+            window.refresh();
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, window, cx| a.open_wheel(window, cx));
+        cx.run_until_parked();
+        let minutes = |cx: &mut gpui::VisualTestContext| {
+            app.update_in(cx, |a, _, _| a.wheel.as_ref().expect("open").minutes() % 60)
+        };
+        let at_rest = |cx: &mut gpui::VisualTestContext| {
+            app.update_in(cx, |a, _, _| {
+                let w = a.wheel.as_mut().expect("open");
+                for _ in 0..4000 {
+                    w.tick(false);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    if w.held.is_none() && w.minute.pos.fract() == 0. && w.minute.velocity == 0. {
+                        break;
+                    }
+                }
+                (w.held.is_none(), w.minute.pos.fract())
+            })
+        };
+        let column = cx
+            .debug_bounds("wheel-column-1")
+            .expect("the minutes are drawn")
+            .center();
+        let page = app.update_in(cx, |a, _, _| a.settings_scroll.offset());
+        // One notch of a mouse wheel is one row.
+        cx.simulate_event(ScrollEvent {
+            position: column,
+            delta: ScrollDelta::Lines(point(0., -1.)),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(minutes(cx), 1);
+        // A touchpad moves by pixels.
+        cx.simulate_event(ScrollEvent {
+            position: column,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-90.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(minutes(cx) > 2, "{}", minutes(cx));
+        assert_eq!(at_rest(cx), (true, 0.));
+        // A click on the row below turns it to the middle.
+        let before = minutes(cx);
+        cx.simulate_click(point(column.x, column.y + crate::theme::px(29.)), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(minutes(cx), before + 1);
+        // Dragged up and let go inside: later minutes.
+        let before = minutes(cx);
+        let up = |by: f32| point(column.x, column.y - px(by));
+        cx.simulate_mouse_down(column, MouseButton::Left, Modifiers::none());
+        for by in [20., 45., 70.] {
+            cx.simulate_mouse_move(up(by), Some(MouseButton::Left), Modifiers::none());
+        }
+        cx.simulate_mouse_up(up(70.), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(at_rest(cx), (true, 0.));
+        assert!(minutes(cx) > before, "{} after {before}", minutes(cx));
+        // Dragged past the edge of the popout and let go there: it still lets go and settles.
+        cx.simulate_mouse_down(column, MouseButton::Left, Modifiers::none());
+        for by in [40., 110., 190.] {
+            cx.simulate_mouse_move(up(by), Some(MouseButton::Left), Modifiers::none());
+        }
+        cx.simulate_mouse_up(up(190.), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(at_rest(cx), (true, 0.), "let go outside");
+        // None of it scrolled the page behind; a press outside saves.
+        assert_eq!(app.update_in(cx, |a, _, _| a.settings_scroll.offset()), page);
+        let chosen = app.update_in(cx, |a, _, _| a.wheel.as_ref().expect("open").minutes());
+        cx.simulate_click(point(px(5.), px(5.)), Modifiers::none());
+        cx.run_until_parked();
+        assert!(app.update_in(cx, |a, _, _| a.wheel.is_none()));
+        assert_eq!(super::super::update_ui::update_minutes(), chosen);
+        crate::prefs::remove("update_schedule");
+        crate::prefs::remove("update_time");
     }
 }

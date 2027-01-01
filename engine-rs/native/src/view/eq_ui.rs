@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::*;
 
 use super::App;
+use super::keyboard::Layer;
 use super::figma::white;
 use crate::engine::{EqBand, EqState};
 use crate::theme::px;
@@ -198,13 +199,13 @@ impl App {
             .items_center()
             .gap(px(10.))
             .child(div().min_w_0().text_size(px(13.)).text_color(white(0.7)).child(status))
-            .child(switch("eq-on", on).on_click(cx.listener(move |app, _, _, cx| app.set_eq_on(!on, cx))))
-            .child(pill("eq-reset", crate::i18n::tr("Reset")).on_click(cx.listener(|app, _, _, cx| app.eq_reset(cx))));
+            .child(self.stop("eq-on", switch("eq-on", on).on_click(cx.listener(move |app, _, _, cx| app.set_eq_on(!on, cx))), cx))
+            .child(self.stop("eq-reset", pill("eq-reset", crate::i18n::tr("Reset")).on_click(cx.listener(|app, _, _, cx| app.eq_reset(cx))), cx));
         let button = crate::prefs::get_bool("showEqButton", false);
-        let quick = switch("eq-quick", button).on_click(cx.listener(move |_, _, _, cx| {
+        let quick = self.stop("eq-quick", switch("eq-quick", button).on_click(cx.listener(move |_, _, _, cx| {
             crate::prefs::set("showEqButton", (!button).into());
             cx.notify();
-        }));
+        })), cx);
         let model = crate::prefs::get_str("eq_model").unwrap_or_default();
         let field = div()
             .id("eq-search")
@@ -229,6 +230,7 @@ impl App {
                 window.focus(&app.focus, cx);
                 cx.notify();
             }));
+        let field = self.stop("eq-search", field, cx);
         let targets = self.drop_button("dd-target", &self.drop_choices("dd-target").0, &self.eq.target, cx);
         let results = div()
             .id("eq-results")
@@ -255,19 +257,23 @@ impl App {
                             .child(div().text_size(px(13.)).truncate().child(name.clone()))
                             .child(div().text_size(px(11.)).text_color(white(0.4)).child(sub)),
                     )
-                    .child(
+                    .child(self.stop_in(
+                        Layer::Page,
+                        format!("eq-apply-{i}"),
                         pill(("eq-apply", i), crate::i18n::tr("Apply"))
                             .debug_selector(move || format!("eq-apply-{i}"))
                             .bg(rgb(0xfc3c44))
                             .on_click(cx.listener(move |app, _, _, cx| app.eq_choose(i, cx))),
-                    )
+                        vec![self.scroller("eq-results"), self.settings_scroll.clone()],
+                        cx,
+                    ))
             }));
         let results = self.smooth(results, "eq-results", self.scroller("eq-results"), cx);
         let files = div()
             .flex()
             .gap(px(8.))
-            .child(pill("eq-import", crate::i18n::tr("Import…")).on_click(cx.listener(|app, _, _, cx| app.eq_import(cx))))
-            .child(pill("eq-export", crate::i18n::tr("Export")).on_click(cx.listener(|app, _, _, cx| app.eq_export(cx))));
+            .child(self.stop("eq-import", pill("eq-import", crate::i18n::tr("Import…")).on_click(cx.listener(|app, _, _, cx| app.eq_import(cx))), cx))
+            .child(self.stop("eq-export", pill("eq-export", crate::i18n::tr("Export")).on_click(cx.listener(|app, _, _, cx| app.eq_export(cx))), cx));
         div()
             .flex()
             .flex_col()
@@ -395,6 +401,11 @@ impl App {
         }
         let k = &ev.keystroke;
         match k.key.as_str() {
+            // On to the next control.
+            "tab" => {
+                self.eq.typing = false;
+                return false;
+            }
             "escape" => self.eq.typing = false,
             "backspace" => {
                 self.eq.query.pop();

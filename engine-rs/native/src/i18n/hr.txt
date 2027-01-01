@@ -658,3 +658,16 @@
 657|Sat
 658|Minuta
 659|AM ili PM
+660|ova verzija nema ključ za ažuriranje
+661|potpis ažuriranja nije valjan
+662|manifest ažuriranja nije čitljiv
+663|verzija u manifestu ažuriranja nije čitljiva
+664|unos datoteke u manifestu ažuriranja nije čitljiv
+665|manifest ažuriranja pripada drugom kanalu
+666|odgovor GitHuba nije bilo moguće pročitati
+667|ažuriranje nije bilo moguće spremiti
+668|preuzimanje je stalo
+669|preuzimanje je veće nego što navodi izdanje
+670|preuzimanje nije potpuno
+671|preuzimanje ne odgovara izdanju
+672|ažuriranje nije bilo moguće pokrenuti

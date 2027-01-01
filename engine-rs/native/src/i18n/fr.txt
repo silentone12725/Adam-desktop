@@ -658,3 +658,16 @@
 657|Heure
 658|Minute
 659|AM ou PM
+660|cette version n’a pas de clé de mise à jour
+661|la signature de la mise à jour n’est pas valide
+662|manifeste de mise à jour illisible
+663|version illisible dans le manifeste de mise à jour
+664|fichier illisible dans le manifeste de mise à jour
+665|le manifeste de mise à jour concerne un autre canal
+666|la réponse de GitHub est illisible
+667|la mise à jour n’a pas pu être enregistrée
+668|le téléchargement s’est arrêté
+669|le téléchargement est plus volumineux qu’annoncé
+670|le téléchargement est incomplet
+671|le téléchargement ne correspond pas à la version
+672|la mise à jour n’a pas pu démarrer

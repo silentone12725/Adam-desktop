@@ -658,3 +658,16 @@
 657|Jam
 658|Minit
 659|AM atau PM
+660|binaan ini tiada kunci kemas kini
+661|tandatangan kemas kini tidak sah
+662|manifes kemas kini tidak boleh dibaca
+663|versi dalam manifes kemas kini tidak boleh dibaca
+664|entri fail dalam manifes kemas kini tidak boleh dibaca
+665|manifes kemas kini untuk saluran lain
+666|jawapan GitHub tidak dapat dibaca
+667|kemas kini tidak dapat disimpan
+668|muat turun terhenti
+669|muat turun lebih besar daripada yang dinyatakan keluaran
+670|muat turun tidak lengkap
+671|muat turun tidak sepadan dengan keluaran
+672|kemas kini tidak dapat dimulakan

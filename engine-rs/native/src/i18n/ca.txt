@@ -658,3 +658,16 @@
 657|Hora
 658|Minut
 659|AM o PM
+660|aquesta compilació no té cap clau d’actualització
+661|la signatura de l’actualització no és vàlida
+662|no s’ha pogut llegir el manifest de l’actualització
+663|no s’ha pogut llegir la versió del manifest de l’actualització
+664|el manifest de l’actualització té un fitxer il·legible
+665|el manifest de l’actualització és d’un altre canal
+666|no s’ha pogut llegir la resposta de GitHub
+667|no s’ha pogut desar l’actualització
+668|la baixada s’ha aturat
+669|la baixada és més gran del que indica la versió
+670|la baixada està incompleta
+671|la baixada no coincideix amb la versió
+672|no s’ha pogut iniciar l’actualització

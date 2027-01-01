@@ -576,3 +576,105 @@ fn signing_out_is_asked_about_first(cx: &mut TestAppContext) {
     cx.simulate_click(cancel, Default::default());
     assert!(app.read_with(cx, |a, _| !a.confirm_sign_out && a.signed_in), "Cancel keeps the account");
 }
+
+/// The window is dragged by the bar's empty ground only: a press on a control stays the control's.
+#[gpui::test]
+fn bar_controls_lie_over_the_drag_areas(cx: &mut TestAppContext) {
+    use super::caption::DRAGS;
+    use super::App;
+    use gpui::{Modifiers, MouseButton};
+    let _g = crate::prefs::test_lock();
+    let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::New, true, "T".into(), cx));
+    let mut seen = std::collections::BTreeSet::new();
+    let screens: [fn(&mut App); 4] = [
+        |a| a.source = Source::New,
+        |a| a.source = Source::Library("songs".into()),
+        |a| a.source = Source::Local,
+        |a| a.source = Source::Search(String::new()),
+    ];
+    for (n, screen) in screens.iter().enumerate() {
+        for width in [1280., 760.] {
+            cx.simulate_resize(size(px(width), px(800.)));
+            app.update_in(cx, |a, window, cx| {
+                screen(a);
+                cx.notify();
+                window.refresh();
+            });
+            cx.run_until_parked();
+            for id in [
+                "fig-toggle", "fig-mini", "fig-back", "fsg-back", "fs-back", "songs-sort", "page-search", "local-open",
+                "local-blur-all", "scope-toggle", "dl-btn", "acct",
+            ] {
+                let Some(b) = cx.debug_bounds(id) else { continue };
+                // The top edge of the window ends above every control.
+                let edge = cx.debug_bounds("caption").expect("drawn").bottom();
+                assert!(b.top() >= edge, "{id} starts at {:?}, under the window's edge {edge:?}", b.top());
+                let before = DRAGS.get();
+                for at in [b.center(), point(b.left() + px(3.), b.center().y), point(b.center().x, b.top() + px(2.))] {
+                    // Let go elsewhere: a finished click would change what is on the screen.
+                    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+                    cx.simulate_mouse_up(point(px(600.), px(500.)), MouseButton::Left, Modifiers::none());
+                }
+                assert_eq!(DRAGS.get(), before, "a press on {id} (screen {n}, {width}) drags the window");
+                seen.insert(id);
+                app.update_in(cx, |a, window, cx| {
+                    screen(a);
+                    a.dl.open = false;
+                    a.acct_menu = false;
+                    a.settings = None;
+                    cx.notify();
+                    window.refresh();
+                });
+                cx.run_until_parked();
+            }
+        }
+    }
+    assert!(seen.len() >= 8, "{seen:?}");
+    // Now Playing and the video player cover the bar; their own buttons stay clear of the edge too.
+    let clear = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+        let b = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is drawn"));
+        let edge = cx.debug_bounds("caption").expect("the window can still be moved").bottom();
+        assert!(b.top() >= edge, "{id} starts at {:?}, under the window's edge {edge:?}", b.top());
+        let before = DRAGS.get();
+        cx.simulate_mouse_down(point(b.center().x, b.top() + px(1.)), MouseButton::Left, Modifiers::none());
+        assert_eq!(DRAGS.get(), before, "a press on {id} drags the window");
+        cx.simulate_mouse_up(b.center(), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let base = crate::theme::scale();
+    for scale in [1., 0.6] {
+        crate::theme::set_scale(scale);
+        cx.simulate_resize(size(px(1280.), px(800.)));
+        app.update_in(cx, |a, window, cx| {
+            a.now = Some(playing_now(1));
+            a.np.open = true;
+            cx.notify();
+            window.refresh();
+        });
+        cx.run_until_parked();
+        clear(cx, "np-close");
+        app.read_with(cx, |a, _| assert!(!a.np.open, "its button closed Now Playing"));
+        app.update_in(cx, |a, window, cx| {
+            a.mv = Some(super::mv::tests::waiting(super::render_tests::video_info(), 200_000, true));
+            cx.notify();
+            window.refresh();
+        });
+        cx.run_until_parked();
+        clear(cx, "mv-close");
+        app.read_with(cx, |a, _| assert!(a.mv.is_none(), "its button closed the video"));
+    }
+    crate::theme::set_scale(base);
+    // The bar's empty ground does drag: just under the window's edge, at its middle.
+    app.update_in(cx, |a, window, cx| {
+        a.source = Source::New;
+        cx.notify();
+        window.refresh();
+    });
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    let before = DRAGS.get();
+    let band = cx.debug_bounds("drag-band").expect("drawn");
+    cx.simulate_mouse_down(band.center(), MouseButton::Left, Modifiers::none());
+    assert_eq!(DRAGS.get(), before + 1, "{band:?}");
+}

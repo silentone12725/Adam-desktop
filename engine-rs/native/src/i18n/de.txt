@@ -658,3 +658,16 @@
 657|Stunde
 658|Minute
 659|AM oder PM
+660|diese Version hat keinen Update-Schlüssel
+661|die Signatur des Updates ist ungültig
+662|das Update-Manifest ist nicht lesbar
+663|die Version im Update-Manifest ist nicht lesbar
+664|ein Dateieintrag im Update-Manifest ist nicht lesbar
+665|das Update-Manifest gehört zu einem anderen Kanal
+666|die Antwort von GitHub konnte nicht gelesen werden
+667|das Update konnte nicht gespeichert werden
+668|der Download wurde abgebrochen
+669|der Download ist größer als im Release angegeben
+670|der Download ist unvollständig
+671|der Download passt nicht zum Release
+672|das Update konnte nicht gestartet werden

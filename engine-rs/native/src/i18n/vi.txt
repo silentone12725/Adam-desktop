@@ -658,3 +658,16 @@
 657|Giờ
 658|Phút
 659|AM hoặc PM
+660|bản dựng này không có khóa cập nhật
+661|chữ ký của bản cập nhật không hợp lệ
+662|không đọc được tệp kê khai cập nhật
+663|không đọc được phiên bản trong tệp kê khai cập nhật
+664|không đọc được một mục tệp trong tệp kê khai cập nhật
+665|tệp kê khai cập nhật thuộc kênh khác
+666|không đọc được phản hồi của GitHub
+667|không lưu được bản cập nhật
+668|quá trình tải xuống đã dừng
+669|tệp tải xuống lớn hơn mức bản phát hành nêu
+670|tệp tải xuống chưa đầy đủ
+671|tệp tải xuống không khớp với bản phát hành
+672|không khởi động được bản cập nhật

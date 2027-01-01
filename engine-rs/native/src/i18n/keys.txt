@@ -658,3 +658,16 @@ Check for updates
 Hour
 Minute
 AM or PM
+this build has no update key
+the update's signature is not valid
+unreadable update manifest
+unreadable version in the update manifest
+unreadable file entry in the update manifest
+the update manifest is for another channel
+GitHub's answer could not be read
+the update could not be saved
+the download stopped
+the download is larger than the release says
+the download is incomplete
+the download does not match the release
+the update could not be started

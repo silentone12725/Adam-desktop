@@ -658,3 +658,16 @@
 657|Óra
 658|Perc
 659|AM vagy PM
+660|ebben a verzióban nincs frissítési kulcs
+661|a frissítés aláírása érvénytelen
+662|a frissítési jegyzék nem olvasható
+663|a frissítési jegyzékben a verzió nem olvasható
+664|a frissítési jegyzék egyik fájlbejegyzése nem olvasható
+665|a frissítési jegyzék másik csatornához tartozik
+666|a GitHub válasza nem olvasható
+667|a frissítést nem sikerült menteni
+668|a letöltés megszakadt
+669|a letöltés nagyobb, mint amit a kiadás jelez
+670|a letöltés hiányos
+671|a letöltés nem egyezik a kiadással
+672|a frissítést nem sikerült elindítani

@@ -151,6 +151,8 @@ impl App {
         float_on_hyprland(w, h);
         let weak = cx.weak_entity();
         let opened = cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            crate::win_blur::round(window);
             let handle = window.window_handle().downcast::<PipPlayer>();
             let app = weak.clone();
             window.on_window_should_close(cx, {

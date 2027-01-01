@@ -658,3 +658,16 @@
 657|Saat
 658|Dakika
 659|AM veya PM
+660|bu sürümde güncelleme anahtarı yok
+661|güncellemenin imzası geçerli değil
+662|güncelleme bildirimi okunamıyor
+663|güncelleme bildirimindeki sürüm okunamıyor
+664|güncelleme bildirimindeki bir dosya girdisi okunamıyor
+665|güncelleme bildirimi başka bir kanala ait
+666|GitHub’ın yanıtı okunamadı
+667|güncelleme kaydedilemedi
+668|indirme durdu
+669|indirilen dosya sürümde belirtilenden büyük
+670|indirme tamamlanmadı
+671|indirilen dosya sürümle eşleşmiyor
+672|güncelleme başlatılamadı

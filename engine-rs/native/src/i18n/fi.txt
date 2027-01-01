@@ -658,3 +658,16 @@
 657|Tunti
 658|Minuutti
 659|AM tai PM
+660|tässä koontiversiossa ei ole päivitysavainta
+661|päivityksen allekirjoitus ei kelpaa
+662|päivitysluetteloa ei voi lukea
+663|päivitysluettelon versiota ei voi lukea
+664|päivitysluettelon tiedostomerkintää ei voi lukea
+665|päivitysluettelo kuuluu toiselle kanavalle
+666|GitHubin vastausta ei voitu lukea
+667|päivitystä ei voitu tallentaa
+668|lataus pysähtyi
+669|lataus on suurempi kuin julkaisu ilmoittaa
+670|lataus on keskeneräinen
+671|lataus ei vastaa julkaisua
+672|päivitystä ei voitu käynnistää

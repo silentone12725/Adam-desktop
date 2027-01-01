@@ -203,6 +203,16 @@ pub fn helper(kind: &Kind, file: &Path, pid: u32, hidden: bool) -> Option<Comman
             c.current_dir("/");
             #[cfg(unix)]
             std::os::unix::process::CommandExt::process_group(&mut c, 0);
+            // Nothing this copy had open goes on to the helper or the new copy: an AppImage stays mounted while anything
+            // holds the pipe its runtime passed down, so each update would leave the one before mounted.
+            #[cfg(target_os = "linux")]
+            // SAFETY: one system call, which may run between fork and exec.
+            unsafe {
+                std::os::unix::process::CommandExt::pre_exec(&mut c, || {
+                    libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC);
+                    Ok(())
+                });
+            }
             Some(c)
         }
         Kind::WindowsSetup(dir) => {

@@ -213,7 +213,7 @@ fn the_player_bar_menus_and_panels_draw_while_a_song_plays(cx: &mut TestAppConte
     cx.run_until_parked();
 }
 
-fn video_info() -> crate::mv::MvInfo {
+pub(super) fn video_info() -> crate::mv::MvInfo {
     crate::mv::MvInfo {
         id: "v1".into(),
         name: "A Video".into(),

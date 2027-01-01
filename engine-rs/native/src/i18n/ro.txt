@@ -658,3 +658,16 @@
 657|Oră
 658|Minut
 659|AM sau PM
+660|această versiune nu are cheie de actualizare
+661|semnătura actualizării nu este validă
+662|manifestul actualizării nu poate fi citit
+663|versiunea din manifestul actualizării nu poate fi citită
+664|o intrare de fișier din manifestul actualizării nu poate fi citită
+665|manifestul actualizării este pentru alt canal
+666|răspunsul GitHub nu a putut fi citit
+667|actualizarea nu a putut fi salvată
+668|descărcarea s-a oprit
+669|descărcarea este mai mare decât indică versiunea
+670|descărcarea este incompletă
+671|descărcarea nu corespunde versiunii
+672|actualizarea nu a putut fi pornită

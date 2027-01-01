@@ -10,6 +10,7 @@ use gpui::*;
 
 use super::App;
 use super::figma::white;
+use super::keyboard::Layer;
 use crate::theme::px;
 use crate::theme::*;
 
@@ -54,7 +55,8 @@ impl App {
                     at.borrow_mut().insert(key, *b);
                 }
             })
-            .child(
+            .child(self.stop(
+                key,
                 self.drop_button_face(choices, current)
                     .id(key)
                     .debug_selector(move || key.to_string())
@@ -67,7 +69,8 @@ impl App {
                         }
                         cx.notify();
                     })),
-            )
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -80,9 +83,12 @@ impl App {
         }
         let b = *self.drop.at.borrow().get(key)?;
         let (choices, current) = self.drop_choices(key);
+        self.stops.clear(Layer::Menu);
+        self.stops.menu_at.set(choices.iter().position(|c| c.0 == current).unwrap_or(0));
+        let inside = self.scroller("dropdown");
         let rows = choices.into_iter().enumerate().map(|(n, (value, label))| {
             let on = value == current;
-            div()
+            let row = div()
                 .id((key, n))
                 .debug_selector(move || format!("{key}-{n}"))
                 .flex()
@@ -100,7 +106,13 @@ impl App {
                         .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(label),
                 )
-                .on_click(cx.listener(move |app, _, _, cx| app.drop_pick(key, value.clone(), cx)))
+                .on_click(cx.listener(move |app, ev: &ClickEvent, window, cx| {
+                    app.drop_pick(key, value.clone(), cx);
+                    if matches!(ev, ClickEvent::Keyboard(_)) {
+                        app.stops.focus(key, window, cx);
+                    }
+                }));
+            self.stop_in(Layer::Menu, format!("{key}-{n}"), row, vec![inside.clone()], cx)
         });
         let menu = div()
             .id("dd-menu")
@@ -132,7 +144,7 @@ impl App {
                 }
             }))
             .children(rows);
-        let menu = self.smooth(menu, "dropdown", self.scroller("dropdown"), cx);
+        let menu = self.smooth(menu, "dropdown", inside.clone(), cx);
         Some(
             anchored()
                 .anchor(Anchor::TopRight)

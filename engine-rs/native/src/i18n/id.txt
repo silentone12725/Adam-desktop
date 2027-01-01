@@ -658,3 +658,16 @@
 657|Jam
 658|Menit
 659|AM atau PM
+660|build ini tidak memiliki kunci pembaruan
+661|tanda tangan pembaruan tidak valid
+662|manifes pembaruan tidak terbaca
+663|versi dalam manifes pembaruan tidak terbaca
+664|entri file dalam manifes pembaruan tidak terbaca
+665|manifes pembaruan untuk saluran lain
+666|jawaban GitHub tidak dapat dibaca
+667|pembaruan tidak dapat disimpan
+668|unduhan terhenti
+669|unduhan lebih besar daripada yang disebut rilis
+670|unduhan belum lengkap
+671|unduhan tidak cocok dengan rilis
+672|pembaruan tidak dapat dimulai

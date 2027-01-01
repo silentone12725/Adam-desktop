@@ -15,6 +15,7 @@ use gpui::{linear_color_stop, linear_gradient};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::keyboard::Layer;
 use super::lyric_script::{breakable, letters_stand_alone, right_to_left, right_to_left_order};
 use super::{App, State, font_display, art, clock, opens, song_row};
 use crate::load::{Loaded, Source};
@@ -38,6 +39,8 @@ fn on_art(a: f32) -> gpui::Rgba {
 /// A small glass button with a word on it.
 pub(super) fn pill(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     glass(16.)
+        // A press on it is not a press on the window's ground behind (`caption`).
+        .block_mouse_except_scroll()
         .id(id)
         .h(px(32.))
         .px(px(12.))
@@ -3132,6 +3135,8 @@ impl App {
         let k = &ev.keystroke;
         if app.notice.is_some() {
             app.notice_key(ev, cx);
+        } else if app.settings_keys(ev, window, cx) {
+            cx.stop_propagation();
         } else if k.key == "escape" && app.confirm_sign_out {
             app.confirm_sign_out = false;
             cx.notify();
@@ -3216,9 +3221,7 @@ impl App {
                     .on_click(cx.listener(|app, _, _, cx| app.pop_in_mv(cx))),
             );
         }
-        if cfg!(windows) {
-            root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
-        }
+        root = root.child(gpui::deferred(super::caption::strip()).with_priority(7));
         root.children(self.toast.clone().map(|t| toast_pill(t, 16.)))
     }
 
@@ -3264,9 +3267,7 @@ impl App {
         if let Some(m) = self.menu_layer(cx) {
             root = root.child(gpui::deferred(m).with_priority(5));
         }
-        if cfg!(windows) {
-            root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
-        }
+        root = root.child(gpui::deferred(super::caption::strip()).with_priority(7));
         root = root.children(self.notice_layer(cx).map(|l| gpui::deferred(l).with_priority(9)));
         root = root.child(super::update_ui::input_watch());
         root = root.children(self.update_banner(cx).map(|b| gpui::deferred(b).with_priority(8)));
@@ -3472,7 +3473,13 @@ impl App {
             self.top_bar(main_w, cx)
         };
         let side_w = if show_side { 213. } else { 0. };
-        let top = div().w_full().flex_none().pl(px(side_w)).pr(px(52.)).child(top);
+        let top = div()
+            .w_full()
+            .flex_none()
+            .pl(px(side_w))
+            .pr(px(52.))
+            .child(super::caption::band())
+            .child(top);
         let initial = self
             .account
             .chars()
@@ -3566,9 +3573,6 @@ impl App {
                 .size_full()
                 .bg(if solid { Rgba { a: 0.97, ..ground } } else { ground }),
         );
-        if cfg!(windows) {
-            root = root.pt(gpui::px(super::caption::HEIGHT));
-        }
         if show_side {
             root = root.child(
                 div()
@@ -3616,6 +3620,14 @@ impl App {
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
+        // A control that went away takes the keyboard with it: the sheet takes it back.
+        if self.settings.is_some()
+            && self.wheel.is_none()
+            && window.focused(cx).is_some()
+            && !self.shell.contains_focused(window, cx)
+        {
+            window.focus(&self.focus, cx);
+        }
         let root = match self.settings_layer(cx) {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
@@ -3627,11 +3639,7 @@ impl App {
             None => root,
         };
         // Above everything, so the window can always be moved and closed.
-        let root = if cfg!(windows) {
-            root.child(gpui::deferred(super::caption::strip(window)).with_priority(7))
-        } else {
-            root
-        };
+        let root = root.child(gpui::deferred(super::caption::strip()).with_priority(7));
         // The open Settings dropdown floats above the sheet.
         let root = match self.drop_layer(cx) {
             Some(l) => root.child(gpui::deferred(l).with_priority(6)),
@@ -3728,6 +3736,7 @@ impl App {
         if !self.confirm_sign_out {
             return None;
         }
+        self.stops.clear(Layer::Dialog);
         let button = |id: &'static str, label: &str| {
             div()
                 .id(id)
@@ -3769,19 +3778,19 @@ impl App {
                     .justify_end()
                     .gap(px(8.))
                     .pt(px(6.))
-                    .child(button("signout-cancel", "Cancel").bg(white(0.12)).text_color(tok(LABEL)).on_click(
+                    .child(self.stop_in(Layer::Dialog, "signout-cancel", button("signout-cancel", "Cancel").bg(white(0.12)).text_color(tok(LABEL)).on_click(
                         cx.listener(|app, _, _, cx| {
                             app.confirm_sign_out = false;
                             cx.notify();
                         }),
-                    ))
-                    .child(button("signout-ok", "Sign Out").bg(crate::theme::accent()).text_color(rgb(0xffffff)).on_click(
+                    ), vec![], cx))
+                    .child(self.stop_in(Layer::Dialog, "signout-ok", button("signout-ok", "Sign Out").bg(crate::theme::accent()).text_color(rgb(0xffffff)).on_click(
                         cx.listener(|app, _, _, cx| {
                             app.confirm_sign_out = false;
                             app.sign_out(cx);
                             cx.notify();
                         }),
-                    )),
+                    ), vec![], cx)),
             );
         Some(
             div()

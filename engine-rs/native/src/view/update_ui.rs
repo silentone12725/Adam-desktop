@@ -131,6 +131,14 @@ fn megabytes(b: u64) -> String {
 }
 
 /// The Status row's words.
+/// A failure in the system language. The updater words them in English, some with the system's own reason after a colon.
+fn error_text(e: &str) -> String {
+    match e.split_once(": ") {
+        Some((what, why)) => format!("{}: {why}", tr(what)),
+        None => tr(e),
+    }
+}
+
 pub(super) fn status_text(s: &Status) -> String {
     let with = |key: &str, v: String| tr(key).replacen("{}", &v, 1);
     match s {
@@ -151,7 +159,7 @@ pub(super) fn status_text(s: &Status) -> String {
         Status::InstallsAfter(t) => with("Ready. Installs after {}, when Adam is idle", when(*t)),
         Status::Waiting => tr("Waiting until Adam is idle"),
         Status::Countdown(n) => with("Restarting in {} seconds", n.to_string()),
-        Status::Failed(e) => with("Update failed: {}", e.clone()),
+        Status::Failed(e) => with("Update failed: {}", error_text(e)),
     }
 }
 
@@ -173,7 +181,7 @@ impl Fetch for Web {
         r.body
             .take(feed::TEXT_LIMIT as u64)
             .read_to_end(&mut body)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("the download stopped: {e}"))?;
         Ok(body)
     }
 }
@@ -345,13 +353,15 @@ impl App {
     pub(super) fn update_time_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let at = self.drop.at.clone();
         let open = self.wheel.is_some();
+        self.stops.adopt("upd-time", &self.upd_time_focus);
         div()
             .on_children_prepainted(move |b, _, _| {
                 if let Some(b) = b.first() {
                     at.borrow_mut().insert("upd-time", *b);
                 }
             })
-            .child(
+            .child(self.stop(
+                "upd-time",
                 div()
                     .id("upd-time")
                     .debug_selector(|| "upd-time".into())
@@ -379,7 +389,8 @@ impl App {
                             app.open_wheel(window, cx);
                         }
                     })),
-            )
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -683,7 +694,7 @@ impl App {
         if let Err(e) = helper.spawn() {
             crate::prefs::remove("update_installing");
             crate::prefs::remove("update_restore");
-            self.upd.machine.error = Some(e.to_string());
+            self.upd.machine.error = Some(format!("the update could not be started: {e}"));
             cx.notify();
             return;
         }
@@ -833,7 +844,7 @@ impl App {
         let buttons: Vec<_> = self
             .update_buttons()
             .into_iter()
-            .map(|(id, l)| self.update_button(id, l, cx))
+            .map(|(id, l)| self.stop(id, self.update_button(id, l, cx), cx))
             .collect();
         (label, div().flex().gap(px(8.)).children(buttons).into_any_element())
     }

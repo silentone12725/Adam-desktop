@@ -37,6 +37,8 @@ pub struct Desk {
     /// Where the main window was when it was hidden.
     bounds: Option<Bounds<Pixels>>,
     mini: Option<WindowHandle<MiniPlayer>>,
+    /// The tray menu, while it is up (Windows).
+    menu: Option<AnyWindowHandle>,
     /// The main window was hidden to make room for the mini player, so closing the mini player brings it back.
     hid_for_mini: bool,
     last_tray: TrayState,
@@ -57,6 +59,10 @@ fn window_background() -> WindowBackgroundAppearance {
     if !crate::theme::window_blur() {
         return WindowBackgroundAppearance::Opaque;
     }
+    blurred_background()
+}
+
+fn blurred_background() -> WindowBackgroundAppearance {
     #[cfg(windows)]
     if crate::win_blur::available() {
         return WindowBackgroundAppearance::Transparent;
@@ -108,6 +114,9 @@ fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
         // Windows' own title bar is solid: `caption` draws a see-through one.
         #[cfg(windows)]
         titlebar: Some(gpui::TitlebarOptions { appears_transparent: true, ..Default::default() }),
+        // No title bar from the desktop: `caption` moves, snaps and resizes the window.
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     }
 }
@@ -148,6 +157,46 @@ pub fn open_main(app: &Entity<App>, cx: &mut GpuiApp) {
     });
     opened.detach_and_log_err(cx);
     cx.activate(true);
+}
+
+/// Moves a hidden popup so its bottom right corner is at `x`, `y` (screen pixels), inside that monitor's work area, with
+/// rounded corners, and shows it in front.
+#[cfg(windows)]
+fn place_popup(popup: AnyWindowHandle, x: i32, y: i32, (w, h): (f32, f32), cx: &mut GpuiApp) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    };
+    let Ok(Some(hwnd)) = popup.update(cx, |_, window, _| {
+        match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(h)) => Some(h.hwnd.get()),
+            _ => None,
+        }
+    }) else {
+        return;
+    };
+    // Outside any update of the app: moving and showing the window calls back into it.
+    cx.spawn(async move |_| {
+        let hwnd = HWND(hwnd as *mut _);
+        // SAFETY: calls on a window of this thread, with structures of the sizes given.
+        unsafe {
+            // To the pointer's monitor first, so the window has that monitor's scale.
+            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            let scale = GetDpiForWindow(hwnd) as f32 / 96.;
+            let (w, h) = ((w * scale).round() as i32, (h * scale).round() as i32);
+            let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut info);
+            let area = info.rcWork;
+            let left = (x - w).min(area.right - w).max(area.left);
+            let top = (y - h).min(area.bottom - h).max(area.top);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), left, top, w, h, SWP_SHOWWINDOW);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    })
+    .detach();
 }
 
 /// The whole app, started: the view, the tray, the listener for other launches, and the first window (unless the user asked
@@ -263,6 +312,64 @@ impl App {
         self.sync_mini(cx);
     }
 
+    /// Opens our tray menu with its bottom right corner at the screen spot `x`, `y`.
+    fn open_tray_menu(&mut self, x: i32, y: i32, cx: &mut Context<Self>) {
+        if let Some(old) = self.desk.menu.take() {
+            cx.defer(move |cx| {
+                let _ = old.update(cx, |_, window, _| window.remove_window());
+            });
+        }
+        let state = self.desk.last_tray.clone();
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let (w, h) = super::tray_menu::size_of(&state);
+            let scale = crate::theme::scale();
+            let (w, h) = (w * scale, h * scale);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px_raw(0.), px_raw(0.)),
+                    size: size(px_raw(w), px_raw(h)),
+                })),
+                titlebar: None,
+                kind: WindowKind::PopUp,
+                is_resizable: false,
+                is_minimizable: false,
+                // Always over the blur, as the app's own menus are, whatever the Window blur setting says.
+                window_background: blurred_background(),
+                // Shown once it is at the pointer.
+                show: false,
+                focus: false,
+                ..Default::default()
+            };
+            let app = weak.clone();
+            let opened = cx.open_window(options, move |window, cx| {
+                #[cfg(windows)]
+                crate::win_blur::attach(window);
+                // The main window may never have been drawn to say which look is on.
+                crate::theme::set_light(match crate::prefs::get_str("appearance").as_deref() {
+                    Some("light") => true,
+                    Some("system") => matches!(
+                        window.appearance(),
+                        gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+                    ),
+                    _ => false,
+                });
+                cx.new(|cx| super::tray_menu::TrayMenu::new(app, state, window, cx))
+            });
+            cx.spawn(async move |cx| {
+                let Ok(opened) = opened.await else { return };
+                cx.update(|cx| {
+                    let _ = weak.update(cx, |a, _| a.desk.menu = Some(opened.into()));
+                    #[cfg(windows)]
+                    place_popup(opened.into(), x, y, (w, h), cx);
+                    #[cfg(not(windows))]
+                    let _ = (x, y);
+                });
+            })
+            .detach();
+        });
+    }
+
     pub(super) fn on_tray(&mut self, c: TrayCmd, cx: &mut Context<Self>) {
         match c {
             TrayCmd::Toggle => {
@@ -277,6 +384,7 @@ impl App {
             }
             TrayCmd::Mini => self.tray_mini(cx),
             TrayCmd::Open => self.show_main(cx),
+            TrayCmd::Menu { x, y } => self.open_tray_menu(x, y, cx),
             TrayCmd::NotNow => self.update_not_now(cx),
             TrayCmd::Update => {
                 if self.upd.machine.ready.is_some() {

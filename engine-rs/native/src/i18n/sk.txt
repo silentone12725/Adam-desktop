@@ -658,3 +658,16 @@
 657|Hodina
 658|Minúta
 659|AM alebo PM
+660|toto zostavenie nemá kľúč na aktualizácie
+661|podpis aktualizácie nie je platný
+662|manifest aktualizácie sa nedá prečítať
+663|verzia v manifeste aktualizácie sa nedá prečítať
+664|položka súboru v manifeste aktualizácie sa nedá prečítať
+665|manifest aktualizácie patrí inému kanálu
+666|odpoveď GitHubu sa nedá prečítať
+667|aktualizáciu sa nepodarilo uložiť
+668|sťahovanie sa zastavilo
+669|stiahnutý súbor je väčší, než uvádza vydanie
+670|sťahovanie nie je úplné
+671|stiahnutý súbor nezodpovedá vydaniu
+672|aktualizáciu sa nepodarilo spustiť

@@ -658,3 +658,16 @@
 657|Timme
 658|Minut
 659|AM eller PM
+660|den här versionen saknar uppdateringsnyckel
+661|uppdateringens signatur är inte giltig
+662|uppdateringsmanifestet går inte att läsa
+663|versionen i uppdateringsmanifestet går inte att läsa
+664|en filpost i uppdateringsmanifestet går inte att läsa
+665|uppdateringsmanifestet hör till en annan kanal
+666|svaret från GitHub kunde inte läsas
+667|uppdateringen kunde inte sparas
+668|hämtningen avbröts
+669|hämtningen är större än vad utgåvan anger
+670|hämtningen är ofullständig
+671|hämtningen stämmer inte med utgåvan
+672|uppdateringen kunde inte startas

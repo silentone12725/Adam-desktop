@@ -27,6 +27,9 @@ pub enum TrayCmd {
     /// A notice was clicked: show the window.
     #[cfg_attr(not(windows), allow(dead_code))]
     Open,
+    /// Windows: the icon was right-clicked at this spot on the screen (in pixels): show our menu there.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Menu { x: i32, y: i32 },
 }
 
 /// What the tray says about updates.
@@ -542,14 +545,13 @@ mod win {
         NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-        GetCursorPos, GetMessageW, HICON, HMENU, HWND_MESSAGE, ICONINFO, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
-        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-        TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+        CreateIconIndirect, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+        GetCursorPos, GetMessageW, HICON, HMENU, HWND_MESSAGE, ICONINFO, MSG,
+        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,         TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_LBUTTONUP, WM_MBUTTONUP, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
     };
-    use windows::core::{PCWSTR, w};
+    use windows::core::w;
 
-    use super::{TrayCmd, TrayState, cmd_of_item, icon_rgba, menu_items};
+    use super::{TrayCmd, TrayState, icon_rgba};
 
     const WM_TRAY: u32 = WM_APP + 1;
     const ICON_ID: u32 = 1;
@@ -648,33 +650,15 @@ mod win {
         }
     }
 
+    /// The app draws the menu itself (`view/tray_menu.rs`).
     fn show_menu(hwnd: HWND) {
-        let state = STATE.lock().map(|s| s.clone()).unwrap_or_default();
-        // SAFETY: a popup menu built, shown and destroyed on the thread that owns the window.
+        let mut at = POINT::default();
+        // SAFETY: plain calls on the thread that owns the window. In front, so the menu's window may take the focus.
         unsafe {
-            let Ok(menu) = CreatePopupMenu() else { return };
-            for (id, label) in menu_items(&state) {
-                match label {
-                    Some(l) => {
-                        let text = wide(&crate::i18n::tr(l));
-                        let _ = AppendMenuW(menu, MF_STRING, id as usize, PCWSTR(text.as_ptr()));
-                    }
-                    None => {
-                        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                    }
-                }
-            }
-            let mut at = POINT::default();
             let _ = GetCursorPos(&mut at);
-            // The menu closes when the user clicks elsewhere only if its window is in front.
             let _ = SetForegroundWindow(hwnd);
-            let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, Some(0), hwnd, None);
-            let _ = PostMessageW(Some(hwnd), 0, WPARAM(0), LPARAM(0));
-            let _ = DestroyMenu(menu);
-            if let Some(c) = cmd_of_item(chosen.0) {
-                send(c);
-            }
         }
+        send(TrayCmd::Menu { x: at.x, y: at.y });
     }
 
     static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();

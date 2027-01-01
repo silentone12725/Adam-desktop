@@ -248,11 +248,15 @@ impl App {
                     other => other.to_owned(),
                 };
                 built = built.child(
-                    chip(("name-sep", at + i), shown, 0.02)
-                        .text_color(white(0.55))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.edit_name(folder, |n| n.next_separator(i, folder), cx);
-                        })),
+                    self.stop(
+                        format!("name-sep-{}", at + i),
+                        chip(("name-sep", at + i), shown, 0.02)
+                            .text_color(white(0.55))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                app.edit_name(folder, |n| n.next_separator(i, folder), cx);
+                            })),
+                        cx,
+                    ),
                 );
             }
             let text = match p.wrap {
@@ -268,7 +272,7 @@ impl App {
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.edit_name(folder, |n| n.tap(i, !folder), cx);
                 }));
-            built = built.child(draggable(part, what));
+            built = built.child(self.stop(format!("name-part-{}", at + i), draggable(part, what), cx));
         }
         if name.parts.is_empty() {
             built = built.child(div().text_size(px(12.)).text_color(white(0.5)).child(crate::i18n::tr(
@@ -291,7 +295,7 @@ impl App {
                 .debug_selector(move || format!("name-add-{}", at + k))
                 .text_color(white(0.6))
                 .on_click(cx.listener(move |app, _, _, cx| app.edit_name(folder, |n| n.add(var), cx)));
-            add = add.child(draggable(spare, what));
+            add = add.child(self.stop(format!("name-add-{var}-{at}"), draggable(spare, what), cx));
         }
         // A part dropped among the unused ones leaves the name.
         let add = add.id(("name-spare", at)).on_drop(cx.listener(move |app, d: &Dragged, _, cx| {
@@ -303,11 +307,13 @@ impl App {
         let current = name.template();
         let mut start = div().flex().flex_wrap().gap(px(4.));
         for (k, (tpl, label)) in presets.iter().enumerate() {
-            start = start.child(
+            start = start.child(self.stop(
+                format!("name-preset-{}", at + k),
                 chip(("name-preset", at + k), crate::i18n::tr(label).to_string(), 0.04)
                     .when(current == *tpl, |d| d.border_color(crate::theme::accent()))
                     .on_click(cx.listener(move |app, _, _, cx| app.edit_name(folder, |n| *n = Name::parse(tpl), cx))),
-            );
+                cx,
+            ));
         }
         div()
             .flex()

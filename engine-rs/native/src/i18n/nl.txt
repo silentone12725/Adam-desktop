@@ -658,3 +658,16 @@
 657|Uur
 658|Minuut
 659|AM of PM
+660|deze build heeft geen updatesleutel
+661|de handtekening van de update is niet geldig
+662|onleesbaar updatemanifest
+663|onleesbare versie in het updatemanifest
+664|onleesbaar bestand in het updatemanifest
+665|het updatemanifest is voor een ander kanaal
+666|het antwoord van GitHub kon niet worden gelezen
+667|de update kon niet worden opgeslagen
+668|de download is gestopt
+669|de download is groter dan de release aangeeft
+670|de download is onvolledig
+671|de download komt niet overeen met de release
+672|de update kon niet worden gestart

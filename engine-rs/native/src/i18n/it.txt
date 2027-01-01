@@ -658,3 +658,16 @@
 657|Ora
 658|Minuto
 659|AM o PM
+660|questa build non ha una chiave di aggiornamento
+661|la firma dell’aggiornamento non è valida
+662|manifesto di aggiornamento illeggibile
+663|versione illeggibile nel manifesto di aggiornamento
+664|file illeggibile nel manifesto di aggiornamento
+665|il manifesto di aggiornamento è di un altro canale
+666|impossibile leggere la risposta di GitHub
+667|impossibile salvare l’aggiornamento
+668|il download si è interrotto
+669|il download è più grande di quanto indicato dalla versione
+670|il download è incompleto
+671|il download non corrisponde alla versione
+672|impossibile avviare l’aggiornamento

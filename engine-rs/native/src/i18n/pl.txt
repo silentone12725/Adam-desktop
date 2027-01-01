@@ -658,3 +658,16 @@
 657|Godzina
 658|Minuta
 659|AM lub PM
+660|ta kompilacja nie ma klucza aktualizacji
+661|podpis aktualizacji jest nieprawidłowy
+662|nie można odczytać manifestu aktualizacji
+663|nie można odczytać wersji w manifeście aktualizacji
+664|nie można odczytać wpisu pliku w manifeście aktualizacji
+665|manifest aktualizacji dotyczy innego kanału
+666|nie udało się odczytać odpowiedzi GitHuba
+667|nie udało się zapisać aktualizacji
+668|pobieranie zostało przerwane
+669|pobrany plik jest większy, niż podaje wydanie
+670|pobieranie jest niekompletne
+671|pobrany plik nie zgadza się z wydaniem
+672|nie udało się uruchomić aktualizacji

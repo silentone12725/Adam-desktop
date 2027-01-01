@@ -658,3 +658,16 @@
 657|Time
 658|Minutt
 659|AM eller PM
+660|denne versjonen har ingen oppdateringsnøkkel
+661|signaturen til oppdateringen er ikke gyldig
+662|oppdateringsmanifestet kan ikke leses
+663|versjonen i oppdateringsmanifestet kan ikke leses
+664|en filoppføring i oppdateringsmanifestet kan ikke leses
+665|oppdateringsmanifestet hører til en annen kanal
+666|svaret fra GitHub kunne ikke leses
+667|oppdateringen kunne ikke lagres
+668|nedlastingen stoppet
+669|nedlastingen er større enn utgivelsen oppgir
+670|nedlastingen er ufullstendig
+671|nedlastingen samsvarer ikke med utgivelsen
+672|oppdateringen kunne ikke startes
