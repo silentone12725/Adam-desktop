@@ -672,3 +672,6 @@
 671|lataus ei vastaa julkaisua
 672|päivitystä ei voitu käynnistää
 673|Ei äskettäin toistettuja kappaleita.
+674|Siirry kappaleeseen
+675|Siirry musiikkivideoon
+676|Tälle ei ole luettelosivua

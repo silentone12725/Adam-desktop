@@ -1646,6 +1646,20 @@ pub fn storefront() -> String {
 
 /// The developer token and the Music-User-Token, for the engine's playback requests.
 /// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
+/// The catalog album a song is on, read from the song's own web link.
+pub fn album_of_song(id: &str) -> Option<String> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let api = api();
+    let ctx = Context::background();
+    let dev = dev_token(&api, &ctx);
+    let path = format!("/v1/catalog/{}/songs/{id}", storefront());
+    let body = api.get_raw(&ctx, &path, &[("l", lang())], &dev, "").ok()?;
+    let song: Value = serde_json::from_slice(&body).ok()?;
+    crate::view::album_of_url(song["data"][0]["attributes"]["url"].as_str()?)
+}
+
 /// Autoplay, as the web player does it: Apple makes a station from the songs given (comma-separated catalog ids) and
 /// answers with its id and first songs. More come from [`station_more`] with that id.
 pub fn autoplay_station(seed: &str) -> Result<(String, Vec<bad_apple_ampapi::pages::Item>)> {

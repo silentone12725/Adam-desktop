@@ -672,3 +672,6 @@
 671|der Download passt nicht zum Release
 672|das Update konnte nicht gestartet werden
 673|Keine kürzlich gespielten Titel.
+674|Zum Titel
+675|Zum Musikvideo
+676|Dafür gibt es keine Katalogseite

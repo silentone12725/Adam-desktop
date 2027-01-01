@@ -672,3 +672,6 @@
 671|tệp tải xuống không khớp với bản phát hành
 672|không khởi động được bản cập nhật
 673|Chưa có bài hát được phát gần đây.
+674|Đi đến bài hát
+675|Đi đến video nhạc
+676|Không có trang danh mục cho mục này

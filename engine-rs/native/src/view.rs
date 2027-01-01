@@ -1646,6 +1646,33 @@ impl App {
         }
     }
 
+    /// The menu's Go to Song / Go to Music Video: the song's album, or the video's page, in the catalog.
+    pub(super) fn go_to(&mut self, item: &Item, cx: &mut Context<Self>) {
+        if item.kind.contains("music-video") {
+            if let Some(page) = opens(item) {
+                self.open(page, cx);
+            }
+            return;
+        }
+        if let Some(album) = item.url.as_deref().and_then(album_of_url) {
+            self.open(Source::Album(album), cx);
+            return;
+        }
+        // A library song, or one known only by its id: its album is asked for.
+        let Some(id) = song_id(item) else { return };
+        let from = self.source.clone();
+        cx.spawn(async move |this, cx| {
+            let album = cx.background_executor().spawn(async move { load::album_of_song(&id) }).await;
+            let _ = this.update(cx, |app, cx| match album {
+                // Only when the user has not gone elsewhere meanwhile.
+                Some(album) if app.source == from => app.open(Source::Album(album), cx),
+                Some(_) => {}
+                None => app.show_toast(crate::i18n::tr("There is no catalogue page for that"), cx),
+            });
+        })
+        .detach();
+    }
+
     /// The player bar's Create Station: a station like the song that is playing.
     pub(super) fn create_station(&mut self, cx: &mut Context<Self>) {
         let Some(n) = self.now.clone() else { return };
@@ -3257,7 +3284,7 @@ fn song_row(loaded: &Loaded, n: usize, item: &Item) -> Div {
 }
 
 /// The album id in a song's web link (`.../album/<name>/<albumId>?i=<songId>`).
-fn album_of_url(url: &str) -> Option<String> {
+pub(crate) fn album_of_url(url: &str) -> Option<String> {
     let (path, _) = url.split_once('?').unwrap_or((url, ""));
     let id = path.rsplit('/').next()?;
     (path.contains("/album/") && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_owned())

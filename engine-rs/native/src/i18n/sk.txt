@@ -672,3 +672,6 @@
 671|stiahnutý súbor nezodpovedá vydaniu
 672|aktualizáciu sa nepodarilo spustiť
 673|Žiadne nedávno prehrané skladby.
+674|Prejsť na skladbu
+675|Prejsť na videoklip
+676|V katalógu na to nie je stránka

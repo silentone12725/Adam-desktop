@@ -672,3 +672,6 @@ the download is incomplete
 the download does not match the release
 the update could not be started
 No recently played songs.
+Go to Song
+Go to Music Video
+There is no catalogue page for that

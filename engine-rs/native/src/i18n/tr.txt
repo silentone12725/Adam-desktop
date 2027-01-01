@@ -672,3 +672,6 @@
 671|indirilen dosya sürümle eşleşmiyor
 672|güncelleme başlatılamadı
 673|Yakın zamanda çalınan parça yok.
+674|Parçaya Git
+675|Müzik Videosuna Git
+676|Bunun için bir katalog sayfası yok

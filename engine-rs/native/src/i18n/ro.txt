@@ -672,3 +672,6 @@
 671|descărcarea nu corespunde versiunii
 672|actualizarea nu a putut fi pornită
 673|Nicio melodie redată recent.
+674|Accesează melodia
+675|Accesează videoclipul
+676|Nu există o pagină în catalog pentru aceasta

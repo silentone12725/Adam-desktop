@@ -672,3 +672,6 @@
 671|a transferência não corresponde à versão
 672|não foi possível iniciar a atualização
 673|Nenhuma música reproduzida recentemente.
+674|Ir para a música
+675|Ir para o videoclipe
+676|Não há página no catálogo para isso

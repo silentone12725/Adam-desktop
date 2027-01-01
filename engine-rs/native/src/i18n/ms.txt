@@ -672,3 +672,6 @@
 671|muat turun tidak sepadan dengan keluaran
 672|kemas kini tidak dapat dimulakan
 673|Tiada lagu dimainkan baru-baru ini.
+674|Pergi ke lagu
+675|Pergi ke video muzik
+676|Tiada halaman katalog untuknya

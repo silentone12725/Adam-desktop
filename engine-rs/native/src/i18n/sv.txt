@@ -672,3 +672,6 @@
 671|hämtningen stämmer inte med utgåvan
 672|uppdateringen kunde inte startas
 673|Inga nyligen spelade låtar.
+674|Gå till låten
+675|Gå till musikvideon
+676|Det finns ingen katalogsida för detta

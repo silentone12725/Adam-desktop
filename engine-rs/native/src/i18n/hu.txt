@@ -672,3 +672,6 @@
 671|a letöltés nem egyezik a kiadással
 672|a frissítést nem sikerült elindítani
 673|Nincsenek nemrég lejátszott dalok.
+674|Ugrás a dalra
+675|Ugrás a videoklipre
+676|Ehhez nincs katalógusoldal

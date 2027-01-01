@@ -672,3 +672,6 @@
 671|nedlastingen samsvarer ikke med utgivelsen
 672|oppdateringen kunne ikke startes
 673|Ingen nylig avspilte sanger.
+674|Gå til sangen
+675|Gå til musikkvideoen
+676|Det finnes ingen katalogside for dette

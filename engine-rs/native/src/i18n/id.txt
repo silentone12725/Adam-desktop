@@ -672,3 +672,6 @@
 671|unduhan tidak cocok dengan rilis
 672|pembaruan tidak dapat dimulai
 673|Belum ada lagu yang diputar.
+674|Buka lagu
+675|Buka video musik
+676|Tidak ada halaman katalog untuk itu

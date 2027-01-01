@@ -672,3 +672,6 @@
 671|pobrany plik nie zgadza się z wydaniem
 672|nie udało się uruchomić aktualizacji
 673|Brak ostatnio odtwarzanych utworów.
+674|Przejdź do utworu
+675|Przejdź do teledysku
+676|Nie ma dla tego strony w katalogu

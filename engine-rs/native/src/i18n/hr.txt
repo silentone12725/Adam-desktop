@@ -672,3 +672,6 @@
 671|preuzimanje ne odgovara izdanju
 672|ažuriranje nije bilo moguće pokrenuti
 673|Nema nedavno reproduciranih pjesama.
+674|Idi na pjesmu
+675|Idi na glazbeni video
+676|Za to nema stranice u katalogu

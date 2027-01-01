@@ -672,3 +672,6 @@
 671|overførslen passer ikke til udgivelsen
 672|opdateringen kunne ikke startes
 673|Ingen nyligt afspillede sange.
+674|Gå til sang
+675|Gå til musikvideo
+676|Der er ingen katalogside til det

@@ -672,3 +672,6 @@
 671|la baixada no coincideix amb la versió
 672|no s’ha pogut iniciar l’actualització
 673|No hi ha cançons recents.
+674|Anar a la cançó
+675|Anar al videoclip
+676|No hi ha cap pàgina del catàleg per a això

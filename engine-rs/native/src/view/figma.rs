@@ -4176,6 +4176,22 @@ impl App {
                         })),
                 );
             }
+            if let Some((label, glyph)) = go_to_row(&item).filter(|_| self.menu_bar) {
+                let it = item.clone();
+                list = list.child(
+                    row(label, Some(glyph), 19)
+                        .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                            if *on && app.menu_sub {
+                                app.menu_sub = false;
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.menu = None;
+                            app.go_to(&it, cx);
+                        })),
+                );
+            }
             list = list.child(rule());
             if let Some((_, id)) = super::library_actions::rating_target(&item) {
                 use super::library_actions::Mark;
@@ -5435,6 +5451,18 @@ impl App {
             }
         })
         .detach();
+    }
+}
+
+/// The menu's row that leads to a song or video in the catalog; none for what has no page there (a file on this
+/// computer, an upload).
+fn go_to_row(item: &Item) -> Option<(&'static str, &'static str)> {
+    let digits = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    let catalog = item.catalog_id.as_deref().filter(|c| digits(c)).or_else(|| Some(item.id.as_str()).filter(|i| digits(i)));
+    match item.kind.as_str() {
+        "songs" | "library-songs" if catalog.is_some() || item.url.is_some() => Some(("Go to Song", "gotopage")),
+        "music-videos" | "library-music-videos" if catalog.is_some() => Some(("Go to Music Video", "gotopage")),
+        _ => None,
     }
 }
 

@@ -672,3 +672,6 @@
 671|il download non corrisponde alla versione
 672|impossibile avviare l’aggiornamento
 673|Nessun brano recente.
+674|Vai al brano
+675|Vai al video musicale
+676|Non esiste una pagina del catalogo per questo

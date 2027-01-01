@@ -672,3 +672,6 @@
 671|la descarga no coincide con la versión
 672|no se pudo iniciar la actualización
 673|No hay canciones recientes.
+674|Ir a la canción
+675|Ir al videoclip
+676|No hay página del catálogo para esto

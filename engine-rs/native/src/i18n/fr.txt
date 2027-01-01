@@ -672,3 +672,6 @@
 671|le téléchargement ne correspond pas à la version
 672|la mise à jour n’a pas pu démarrer
 673|Aucun morceau récent.
+674|Accéder au morceau
+675|Accéder au clip vidéo
+676|Aucune page du catalogue pour cet élément

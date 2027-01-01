@@ -672,3 +672,6 @@
 671|de download komt niet overeen met de release
 672|de update kon niet worden gestart
 673|Geen onlangs afgespeelde nummers.
+674|Ga naar nummer
+675|Ga naar muziekvideo
+676|Hiervoor is geen cataloguspagina
