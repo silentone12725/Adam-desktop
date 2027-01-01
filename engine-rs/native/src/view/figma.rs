@@ -1488,10 +1488,18 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                 return block.child(grid);
             }
             let mut col = div().flex().flex_col();
+            let search = matches!(app.source, Source::Search(_) | Source::LibrarySearch(_));
             for (n, i) in s.items.iter().take(25).enumerate() {
-                let row = song_row(loaded, n, i)
-                    .debug_selector(move || format!("list-row-{n}"))
-                    .hover(|s| s.bg(tok(FILL_ROW)));
+                let mut row = song_row(loaded, n, i).debug_selector(move || format!("list-row-{n}"));
+                // Search results are shaded like the library's song list.
+                row = if search {
+                    row.px(px(ROW_INSET))
+                        .rounded(px(8.))
+                        .bg(row_shade(n))
+                        .hover(|s| s.bg(tok(FILL_HOVER)))
+                } else {
+                    row.hover(|s| s.bg(tok(FILL_ROW)))
+                };
                 col = col.child(play_on(menu_on(row, i, cx), i, index * 1000 + n, cx));
             }
             block.child(col)
@@ -5841,6 +5849,11 @@ impl PipeTr for &str {
     }
 }
 
+/// The background of the `n`th row of a list that shades every other one, from the first.
+fn row_shade(n: usize) -> gpui::Rgba {
+    if n % 2 == 0 { tok(FILL_ROW) } else { rgba(0x00000000) }
+}
+
 /// One row of the mixed "Top Results" list: cover, name, "Kind · detail", opens what it is.
 fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> Stateful<Div> {
     // Library results are the same kinds under "library-".
@@ -5869,9 +5882,10 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
         .items_center()
         .gap(px(12.))
         .h(px(60.))
-        .pr(px(40.))
-        .border_b_1()
-        .border_color(white(0.08))
+        .px(px(ROW_INSET))
+        .rounded(px(8.))
+        .bg(row_shade(n))
+        .hover(|s| s.bg(tok(FILL_HOVER)))
         .cursor_pointer()
         .child(super::picture(
             loaded,
