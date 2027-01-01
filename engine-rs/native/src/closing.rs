@@ -35,9 +35,21 @@ pub(crate) fn watch_signals() {
             end_after(Duration::from_secs(10), false);
             crate::engine::shutdown();
             crate::web_signin::clean_up();
-            std::process::exit(1);
+            end_now(1);
         });
     }
+}
+
+/// Ends the process once our own cleanup is done. On Unix `_exit`: `exit` also runs the exit handlers of the libraries
+/// loaded here, and one of them waits for a thread that never stops, so the process stayed for good.
+fn end_now(code: i32) -> ! {
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    #[cfg(unix)]
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
 }
 
 /// An engine stuck inside Apple's libraries must not hold the exit, or a restart, back for good.
@@ -47,7 +59,7 @@ fn end_after(wait: Duration, restart: bool) {
         if restart {
             crate::relaunch();
         }
-        std::process::exit(1);
+        end_now(1);
     });
 }
 
@@ -65,5 +77,7 @@ impl Drop for Closing {
         if restart {
             crate::relaunch();
         }
+        // Not left to a return from `main`, which ends in `exit`. A panic keeps its failing status.
+        end_now(if std::thread::panicking() { 101 } else { 0 });
     }
 }
