@@ -389,6 +389,7 @@ pub fn preload(
     ensure()?;
     let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), quality_prefs());
     let _claim = claim();
+    eprintln!("[intent] preload asset={asset_id}");
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
@@ -443,6 +444,7 @@ pub fn prepare(asset_id: &str, storefront: &str, token: &str, user_token: &str) 
     if HOVERED.lock().is_ok_and(|h| h.iter().any(|(b, _)| *b == body)) {
         return Ok(());
     }
+    eprintln!("[intent] hover asset={asset_id}");
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"].as_str().ok_or_else(|| anyhow!("no session id"))?.to_owned();
     let old = {
@@ -589,6 +591,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         quality_prefs(),
     );
     let _claim = claim();
+    eprintln!("[intent] play asset={asset_id}");
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
