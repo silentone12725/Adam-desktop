@@ -701,7 +701,7 @@ impl App {
             ..Default::default()
         };
         let played = match &source {
-            Source::Album(id) => Some(item("albums", id, "")),
+            Source::Album(id) | Source::LibraryAlbum(id) => Some(item("albums", id, "")),
             Source::Playlist(id, name) => Some(item("playlists", id, name)),
             Source::Station(id, name) => Some(item("stations", id, name)),
             _ => None,

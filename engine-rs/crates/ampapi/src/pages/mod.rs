@@ -768,8 +768,20 @@ pub fn stack_page(kind: &str, title: &str, sections: Vec<Section>) -> Page {
     Page::new(kind, title, sections)
 }
 
+/// The shelves under an album, in the web page's order.
+pub const ALBUM_VIEWS: [&str; 7] = [
+    "other-versions",
+    "related-videos",
+    "video-extras",
+    "audio-extras",
+    "more-by-artist",
+    "appears-on",
+    "you-might-also-like",
+];
+
 /// An album's own page: a `head` section (the album, its facts in `subtitle`, its blurb in `display`) and its
-/// `tracks`. `body` is `/v1/catalog/{sf}/albums/{id}?include=tracks`.
+/// `tracks`, then the shelves of the views asked for (Other Versions, More By and so on), as the web page has them.
+/// `body` is `/v1/catalog/{sf}/albums/{id}?include=tracks&views=...`.
 pub fn album_page(body: &Value) -> Page {
     let d = &body["data"][0];
     let attrs = &d["attributes"];
@@ -802,6 +814,14 @@ pub fn album_page(body: &Value) -> Page {
     }
     if !tracks.is_empty() {
         sections.push(section("tracks", SectionKind::List, None, tracks));
+    }
+    for view in ALBUM_VIEWS {
+        let items: Vec<Item> = arr(&d["views"][view], &["data"]).iter().filter_map(item).collect();
+        if !items.is_empty() {
+            // Apple names the shelf, in the language asked for ("More By Curtain Blue").
+            let title = owned(&d["views"][view], &["attributes", "title"]);
+            sections.push(section(view, SectionKind::Shelf, title, items));
+        }
     }
     Page::new("album", &name, sections)
 }

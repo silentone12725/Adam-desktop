@@ -3309,7 +3309,7 @@ fn opens(item: &Item) -> Option<Source> {
             Some(Source::MusicVideo(item.id.clone(), item.name.clone()))
         }
         "library-albums" => Some(match item.catalog_id.clone() {
-            Some(id) => Source::Album(id),
+            Some(id) => Source::LibraryAlbum(id),
             None => Source::Playlist(item.id.clone(), item.name.clone()),
         }),
         "artists" => Some(Source::Artist(item.id.clone())),

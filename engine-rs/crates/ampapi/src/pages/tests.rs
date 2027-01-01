@@ -466,3 +466,18 @@ fn a_library_playlist_takes_its_moving_cover_and_colour_from_the_catalogue_copy(
     assert_eq!(h.motion_square.as_deref(), Some("v.m3u8"));
     assert_eq!(h.artwork.as_ref().and_then(|a| a.bg_color.as_deref()), Some("17201b"));
 }
+
+#[test]
+fn an_album_page_has_the_shelves_apple_sends_under_its_tracks() {
+    let album = |id: &str| serde_json::json!({ "id": id, "type": "albums", "attributes": { "name": "Other" } });
+    let page = album_page(&serde_json::json!({ "data": [{
+        "id": "1", "type": "albums", "attributes": { "name": "Mine" },
+        "views": {
+            "more-by-artist": { "attributes": { "title": "More By Someone" }, "data": [album("2")] },
+            "other-versions": { "attributes": { "title": "Other Versions" }, "data": [album("3")] },
+            "appears-on": { "attributes": { "title": "Featured On" }, "data": [] }
+        }
+    }] }));
+    let shelves: Vec<_> = page.sections.iter().filter(|s| s.id != "head").map(|s| s.title.as_deref()).collect();
+    assert_eq!(shelves, [Some("Other Versions"), Some("More By Someone")], "in the web page's order, none empty");
+}

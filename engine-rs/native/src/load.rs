@@ -109,6 +109,8 @@ pub enum Source {
     LibraryHome,
     /// A catalog album's page.
     Album(String),
+    /// The same album opened from the user's library: its songs alone, without the catalogue's shelves.
+    LibraryAlbum(String),
     /// A catalog artist's page.
     Artist(String),
     /// One of the user's library playlists: its id and name.
@@ -730,7 +732,7 @@ fn load_how(source: &Source, eager: usize, how: How) -> Result<Loaded> {
                 .context("this artist has no page in Apple Music")?;
             return load_how(&Source::Artist(catalog), eager, how);
         }
-        Source::Album(id) | Source::Artist(id) => {
+        Source::Album(id) | Source::LibraryAlbum(id) | Source::Artist(id) => {
             anyhow::ensure!(
                 !id.is_empty()
                     && id
@@ -738,16 +740,17 @@ fn load_how(source: &Source, eager: usize, how: How) -> Result<Loaded> {
                         .all(|b| b.is_ascii_digit() || b == b'.' || b == b'l' || b.is_ascii_alphanumeric()),
                 "bad id"
             );
-            if matches!(source, Source::Album(_)) {
-                pages::album_page(&get(
-                    &format!("/v1/catalog/{sf}/albums/{id}"),
-                    &[
-                        ("include", "tracks,artists"),
-                        ("l", lang()),
-                        ("extend", "editorialNotes,editorialVideo"),
-                    ],
-                    false,
-                )?)
+            if matches!(source, Source::Album(_) | Source::LibraryAlbum(_)) {
+                let views = pages::ALBUM_VIEWS.join(",");
+                let mut query = vec![
+                    ("include", "tracks,artists"),
+                    ("l", lang()),
+                    ("extend", "editorialNotes,editorialVideo"),
+                ];
+                if matches!(source, Source::Album(_)) {
+                    query.push(("views", &views));
+                }
+                pages::album_page(&get(&format!("/v1/catalog/{sf}/albums/{id}"), &query, false)?)
             } else {
                 pages::artist_page(&get(
                     &format!("/v1/catalog/{sf}/artists/{id}"),

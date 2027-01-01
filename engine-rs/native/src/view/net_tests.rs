@@ -389,7 +389,7 @@ fn every_kind_of_tile_knows_where_it_opens() {
     }
     let mut a = mk("library-albums", "A", "l.1");
     a.catalog_id = Some("55".into());
-    assert!(matches!(opens(&a), Some(Source::Album(i)) if i == "55"));
+    assert!(matches!(opens(&a), Some(Source::LibraryAlbum(i)) if i == "55"));
     let mut la = mk("library-artists", "A", "l.1");
     la.catalog_id = Some("66".into());
     assert!(opens(&la).is_some());

@@ -221,7 +221,7 @@ fn queue_item(item: &Item) -> Result<Queued, String> {
     let mut batch_info: Option<(String, bool, Option<String>)> = None;
     if item.kind.contains("song") || item.kind.contains("music-video") || item.kind == "uploaded-videos" {
         tracks.push(track_of(item, 600).ok_or_else(|| crate::i18n::tr("This song cannot be downloaded"))?);
-    } else if let Some(src @ (Source::Album(_) | Source::Playlist(..))) = opens(item) {
+    } else if let Some(src @ (Source::Album(_) | Source::LibraryAlbum(_) | Source::Playlist(..))) = opens(item) {
         let playlist = matches!(src, Source::Playlist(..));
         let loaded = load::load(&src, 0).map_err(|e| e.to_string())?;
         let head = loaded.page.sections.iter().find(|x| x.id == "head").and_then(|x| x.items.first());

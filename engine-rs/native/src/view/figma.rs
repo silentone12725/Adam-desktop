@@ -1823,7 +1823,7 @@ impl App {
                 // Plain beside an album, artist, playlist or station, whose artwork colours the page.
                 if !matches!(
                     self.source,
-                    Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
+                    Source::Album(_) | Source::LibraryAlbum(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
                 ) {
                     crate::theme::accent()
                 } else if active {
@@ -3345,11 +3345,11 @@ impl App {
                 }
                 if matches!(
                     self.source,
-                    Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
+                    Source::Album(_) | Source::LibraryAlbum(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
                 ) {
                     let body = if matches!(
                         self.source,
-                        Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+                        Source::Album(_) | Source::LibraryAlbum(_) | Source::Playlist(..) | Source::Station(..)
                     ) {
                         self.album_body(
                             &l,
@@ -4300,7 +4300,7 @@ impl App {
         if !crate::prefs::get_bool("arttheme", true)
             || !matches!(
                 self.source,
-                Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
+                Source::Album(_) | Source::LibraryAlbum(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
             )
         {
             return None;
@@ -4332,7 +4332,7 @@ impl App {
         Rgba { a: 1., ..c }
     }
 
-    fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
+    fn album_body(&mut self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
         let head = l.page.sections.iter().find(|s| s.id == "head");
         let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
         // A live station (Apple Music 1 and the others, ids `ra.*`) has no track list: it is a stream, played or paused.
@@ -4539,6 +4539,12 @@ impl App {
                 }
             }
             col = col.child(list);
+        }
+        // The catalogue's shelves under an album (none for a playlist, a station or a library copy).
+        if matches!(self.source, Source::Album(_)) {
+            for (n, s) in l.page.sections.iter().filter(|s| s.id != "head" && s.id != "tracks").enumerate() {
+                col = col.child(shelf(self, l, 200 + n, s, cx));
+            }
         }
         col
     }
@@ -5170,7 +5176,7 @@ impl App {
                 }
                 g
             }
-            Source::Album(_) | Source::Playlist(..) | Source::Station(..) => div()
+            Source::Album(_) | Source::LibraryAlbum(_) | Source::Playlist(..) | Source::Station(..) => div()
                 .flex()
                 .flex_col()
                 .gap(px(26.))
