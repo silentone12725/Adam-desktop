@@ -125,6 +125,7 @@ type LastError = unsafe extern "C" fn() -> *const c_char;
 type OpenKd = unsafe extern "C" fn(*const c_char, *const c_char, *mut c_uint) -> *mut c_void;
 type Decrypt = unsafe extern "C" fn(*mut c_void, c_uint, *mut u8, u32) -> c_int;
 type GetHls = unsafe extern "C" fn(*const c_char) -> *mut c_char;
+type RefreshTokens = unsafe extern "C" fn() -> c_int;
 
 unsafe extern "C" {
     /// The C runtime's `free`, for the strings the library returns (`malloc`ed on its side, in the same runtime).
@@ -141,6 +142,8 @@ pub struct HybrisLib {
     decrypt: Decrypt,
     /// `hybris_get_hls_url`. Optional: a library built before it existed still loads, and a lookup then finds nothing.
     get_hls: Option<GetHls>,
+    /// `hybris_refresh_tokens`. Optional, like `get_hls`.
+    refresh_tokens: Option<RefreshTokens>,
     auth: AuthCell,
     /// One `hybris_fairplay_init` at a time. A sign-in that was cancelled or timed out is still running in native code, and
     /// the library keeps the user name, password and last error in static buffers with no lock of their own: a second
@@ -170,6 +173,10 @@ impl HybrisLib {
             decrypt: sym!("hybris_backend_decrypt", Decrypt),
             // SAFETY: the declared type is the C signature in drm_hybris.h.
             get_hls: unsafe { lib.get::<GetHls>(b"hybris_get_hls_url\0") }.ok().map(|s| *s),
+            // SAFETY: the declared type is the C signature in drm_hybris.h.
+            refresh_tokens: unsafe { lib.get::<RefreshTokens>(b"hybris_refresh_tokens\0") }
+                .ok()
+                .map(|s| *s),
             auth: AuthCell {
                 handler: Mutex::new(None),
             },
@@ -323,6 +330,13 @@ impl HybrisLib {
         let url = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
         unsafe { free(p.cast()) };
         Some(url)
+    }
+
+    /// `hybris_refresh_tokens`: fetches the account's tokens again and rewrites `MUSIC_TOKEN`, without signing in.
+    /// `false` when it could not (the old file is kept) or the library predates the call.
+    pub fn refresh_tokens(&self) -> bool {
+        // SAFETY: no arguments; the library does its own locking.
+        self.refresh_tokens.is_some_and(|f| unsafe { f() } == 0)
     }
 
     /// `hybris_backend_decrypt`: in place, whole 16-byte blocks only (a shorter tail is left as it is).

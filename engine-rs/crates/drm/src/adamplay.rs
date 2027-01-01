@@ -630,6 +630,16 @@ impl DrmBackend for AdamplayBackend {
             .ok_or_else(|| anyhow!("failed to get HLS URL for asset {adam_id}"))
     }
 
+    fn refresh_tokens(&self) -> Result<()> {
+        // Registered like any call into the library, so a stop or sign-out waits for it.
+        let _leave = self.enter(0)?;
+        if self.lib.refresh_tokens() {
+            Ok(())
+        } else {
+            Err(anyhow!("Apple gave no new token"))
+        }
+    }
+
     fn get_account(&self, _ctx: &Context) -> Result<AccountInfo> {
         let _leave = self.enter(0)?;
         if let Some(a) = self.shim.get_account() {

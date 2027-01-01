@@ -162,6 +162,10 @@ pub trait DrmBackend: Send + Sync {
     fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn Conn>>;
     /// Where the backend finds the account when there are no credential files (the web session). Optional.
     fn set_account_fallback(&self, _f: Arc<dyn Fn() -> AccountInfo + Send + Sync>) {}
+    /// Fetches the account's tokens again from the signed-in session, without signing in. Optional.
+    fn refresh_tokens(&self) -> Result<()> {
+        Err(anyhow::anyhow!("this backend cannot renew tokens"))
+    }
     /// Retries FairPlay initialisation with a fresh web token. Optional.
     fn retry_fairplay(&self, _mut_token: &str) {}
     /// Whether CBCS connections are in-process pipes (which lets the decrypt loop skip idle-based reconnects).

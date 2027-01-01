@@ -12,6 +12,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#ifdef _WIN32
+#include <io.h>
+#define access _access
+#define F_OK 0
+#else
+#include <unistd.h>
+#endif
 
 #define IMPORT_H_NO_DATA_DEFS
 #include "import.h"
@@ -439,6 +446,24 @@ static int drm_lib_login_impl(const char *username, const char *password)
         write_storefront_id();
         write_music_token();
     }
+    return 0;
+}
+
+/* Fetches the developer and music tokens again from the signed-in session and rewrites MUSIC_TOKEN, without signing in:
+ * nothing here can ask for a password. The old token stays when Apple gives none, and a session that was signed out (no
+ * MUSIC_TOKEN file) is not given one back. */
+int drm_lib_refresh_tokens(void)
+{
+    if (!reqCtx.obj || !args_info.base_dir_arg) return -1;
+    char path[1100];
+    snprintf(path, sizeof(path), "%s/MUSIC_TOKEN", args_info.base_dir_arg);
+    if (access(path, F_OK) != 0) return -1;
+    char *dev = get_dev_token(reqCtx);
+    char *mt = dev ? get_music_user_token(get_guid(), dev, reqCtx) : NULL;
+    if (!mt) return -1;
+    g_dev_token = dev;
+    g_music_token = mt;
+    write_music_token();
     return 0;
 }
 

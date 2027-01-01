@@ -19,6 +19,7 @@ use crate::state::*;
 /// A configurable in-process backend. The zero state is usable; tests set fields as needed.
 #[derive(Default)]
 pub(crate) struct MockState {
+    pub refresh_called: usize,
     pub running: bool,
     pub start_err: Option<String>,
     pub account_resp: AccountInfo,
@@ -67,6 +68,13 @@ impl MockBackend {
 }
 
 impl DrmBackend for MockBackend {
+    fn refresh_tokens(&self) -> Result<()> {
+        // Long enough for the other callers to arrive while this renewal runs.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        self.st.lock().unwrap().refresh_called += 1;
+        Ok(())
+    }
+
     fn start(&self, _ctx: &Context, cfg: &BackendConfig) -> Result<()> {
         let (err, evs, gate) = {
             let mut s = self.st.lock().unwrap();
@@ -239,6 +247,21 @@ fn a_session_reuse_start_reports_the_session_valid() {
         m.status().state.session == SessionState::Valid
     });
     assert_eq!(m.status().state.authentication, AuthState::SignedIn);
+}
+
+#[test]
+fn callers_that_arrive_together_share_one_token_renewal() {
+    let backend = MockBackend::new();
+    let (m, _d) = new_unit_manager(&backend);
+    assert!(!m.refresh_tokens(), "a stopped backend is not started for this");
+    backend.set_running(true);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| assert!(m.refresh_tokens()));
+        }
+    });
+    assert_eq!(backend.st.lock().unwrap().refresh_called, 1);
+    assert_eq!(backend.start_called(), 0);
 }
 
 #[test]

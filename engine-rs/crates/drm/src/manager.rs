@@ -244,6 +244,8 @@ pub struct DrmManager {
     emit_mu: Mutex<()>,
     /// Unix nanoseconds of the last successful backend start.
     last_start: AtomicI64,
+    /// When the tokens were last renewed, and whether that worked.
+    last_refresh: Mutex<Option<(std::time::Instant, bool)>>,
     shutdown_ctx: Context,
     shutdown_stop: Mutex<Option<Canceller>>,
     /// Returns the current Media-User-Token from the web player session.
@@ -322,6 +324,7 @@ impl DrmManager {
                 crash_count: Mutex::new(0),
                 emit_mu: Mutex::new(()),
                 last_start: AtomicI64::new(0),
+                last_refresh: Mutex::new(None),
                 shutdown_ctx,
                 shutdown_stop: Mutex::new(Some(shutdown_stop)),
                 web_mut: Mutex::new(None),
@@ -498,6 +501,27 @@ impl DrmManager {
             }
             m.warming.store(false, Ordering::SeqCst);
         });
+    }
+
+    /// Renews the account's tokens through the running backend, after Apple refused the saved one. Callers that arrive
+    /// together share one renewal, and its result stands for a minute. Never starts the backend, never signs in.
+    pub fn refresh_tokens(&self) -> bool {
+        let mut last = self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
+        if self.gate_lock().gate == Gate::SigningOut || self.session.has_pending() || !self.backend.running() {
+            return false;
+        }
+        if let Some((at, ok)) = *last
+            && at.elapsed() < std::time::Duration::from_secs(60)
+        {
+            return ok;
+        }
+        let ok = self
+            .backend
+            .refresh_tokens()
+            .inspect_err(|e| eprintln!("drm: token renewal: {e}"))
+            .is_ok();
+        *last = Some((std::time::Instant::now(), ok));
+        ok
     }
 
     /// Auto-starts the backend (the session-reuse path) if it is not running. `NotAuthenticatedError` if there is no

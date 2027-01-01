@@ -202,6 +202,30 @@ pub(crate) fn ours(dir: &std::path::Path) -> bool {
     }
 }
 
+/// Makes a request with the listener's token. If Apple refuses the token (401 or 403), takes the newer one already
+/// saved, or has it renewed, and asks once more.
+fn with_renewal<T>(
+    token: &str,
+    saved: impl Fn() -> Option<String>,
+    renew: impl FnOnce() -> bool,
+    ask: impl Fn(&str) -> Result<T>,
+) -> Result<T> {
+    let err = match ask(token) {
+        Ok(v) => return Ok(v),
+        Err(e) => e,
+    };
+    let refused = err.downcast_ref::<bad_apple_ampapi::StatusError>().is_some_and(|e| matches!(e.status, 401 | 403));
+    if !refused || token.is_empty() {
+        return Err(err);
+    }
+    let newer = || saved().filter(|t| t != token);
+    let next = newer().or_else(|| if renew() { newer() } else { None });
+    match next {
+        Some(t) => ask(&t),
+        None => Err(err),
+    }
+}
+
 fn session() -> Option<Session> {
     let mut dirs = vec![
         std::env::var_os("ADAM_DRM_FILES").map(PathBuf::from),
@@ -501,13 +525,16 @@ fn load_how(source: &Source, eager: usize, how: How) -> Result<Loaded> {
             return Ok(v);
         }
         // One more try after a dropped connection or a refusal for asking too fast; a missing thing stays missing.
-        let answer = api.get_raw(&ctx, path, query, &dev, user_tok).or_else(|e| {
-            if format!("{e:#}").contains("404") {
-                return Err(e);
-            }
-            std::thread::sleep(Duration::from_millis(300));
-            api.get_raw(&ctx, path, query, &dev, user_tok)
-        });
+        let ask = |tok: &str| {
+            api.get_raw(&ctx, path, query, &dev, tok).or_else(|e| {
+                if format!("{e:#}").contains("404") {
+                    return Err(e);
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                api.get_raw(&ctx, path, query, &dev, tok)
+            })
+        };
+        let answer = with_renewal(user_tok, || session().map(|s| s.token), crate::engine::renew_token, ask);
         match answer {
             Ok(body) => {
                 let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
@@ -2020,6 +2047,39 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
 #[cfg(test)]
 mod ttml_tests {
     use super::*;
+
+    #[test]
+    fn a_refused_token_is_renewed_once_and_asked_again() {
+        use std::cell::{Cell, RefCell};
+        let refuse = |status| anyhow::Error::from(bad_apple_ampapi::StatusError { status, body: Vec::new() });
+        let (saved, renewals, asked) = (RefCell::new("old".to_owned()), Cell::new(0), RefCell::new(Vec::new()));
+        let run = |renew_works: bool, status: u16| {
+            *saved.borrow_mut() = "old".to_owned();
+            renewals.set(0);
+            asked.borrow_mut().clear();
+            super::with_renewal(
+                "old",
+                || Some(saved.borrow().clone()),
+                || {
+                    renewals.set(renewals.get() + 1);
+                    if renew_works {
+                        *saved.borrow_mut() = "new".to_owned();
+                    }
+                    renew_works
+                },
+                |tok| {
+                    asked.borrow_mut().push(tok.to_owned());
+                    if tok == "new" { Ok(()) } else { Err(refuse(status)) }
+                },
+            )
+        };
+        assert!(run(true, 403).is_ok());
+        assert_eq!((renewals.get(), asked.borrow().clone()), (1, vec!["old".to_owned(), "new".to_owned()]));
+        assert!(run(false, 401).is_err());
+        assert_eq!((renewals.get(), asked.borrow().len()), (1, 1));
+        assert!(run(true, 500).is_err());
+        assert_eq!(renewals.get(), 0);
+    }
 
     #[test]
     fn words_syllables_and_background() {

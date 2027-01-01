@@ -169,6 +169,11 @@ fn drm_dir() -> Option<PathBuf> {
     dirs.into_iter().flatten().find(|d| d.join(lib).is_file())
 }
 
+/// Asks the FairPlay session for a new account token, which it writes to `MUSIC_TOKEN`. `false` when it cannot.
+pub fn renew_token() -> bool {
+    server().ok().and_then(|s| s.engine.dm.as_ref().map(|dm| dm.refresh_tokens())).unwrap_or(false)
+}
+
 /// The engine of this process, started on first use. `ADAM_NATIVE_NO_DRM=1` starts it without the DRM layer (AAC and
 /// music videos only, and it never takes the Apple session's lock, so it can run beside another engine).
 fn server() -> Result<&'static Arc<ApiServer>> {

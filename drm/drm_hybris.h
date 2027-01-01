@@ -67,6 +67,10 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
  */
 char *hybris_get_hls_url(const char *adam);
 
+/* Renews the saved MUSIC_TOKEN from the signed-in session, without signing in (0 on success, -1 when the session is not
+ * up, a sign-in or lease recovery is running, or Apple gives no token). */
+int hybris_refresh_tokens(void);
+
 /*
  * Decrypt one sample in place with NfcRKVnxuKZy04KWbdFu71Ou. Only whole
  * 16-byte blocks are touched. epoch is the value hybris_open_kd_ctx_from_uri

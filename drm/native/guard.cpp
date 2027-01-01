@@ -150,6 +150,35 @@ extern "C" char *aml_get_hls_url_guarded(const char *adam)
     return result;
 }
 
+extern "C" int aml_refresh_tokens_guarded(void)
+{
+    int result = -1;
+
+    arm_sigabrt();
+    g_recovery_valid = true;
+    if (sigsetjmp(g_recovery_jmp, 1) != 0) {
+        g_recovery_valid = false;
+        disarm_sigabrt();
+        fprintf(stderr, "[guard] token renewal: SVError escaped\n");
+        fflush(stderr);
+        return -1;
+    }
+
+    try {
+        result = drm_lib_refresh_tokens();
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] token renewal exception: %s\n", e.what());
+        fflush(stderr);
+    } catch (...) {
+        fprintf(stderr, "[guard] token renewal: unknown C++ exception\n");
+        fflush(stderr);
+    }
+
+    g_recovery_valid = false;
+    disarm_sigabrt();
+    return result;
+}
+
 extern "C" int aml_lib_login_guarded(const char *username, const char *password)
 {
     int result = -1;
@@ -274,6 +303,18 @@ extern "C" char *aml_get_hls_url_guarded(const char *adam)
         fprintf(stderr, "[guard] HLS lookup: unknown C++ exception\n");
     }
     return nullptr;
+}
+
+extern "C" int aml_refresh_tokens_guarded(void)
+{
+    try {
+        return drm_lib_refresh_tokens();
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] token renewal exception: %s\n", e.what());
+    } catch (...) {
+        fprintf(stderr, "[guard] token renewal: unknown C++ exception\n");
+    }
+    return -1;
 }
 
 extern "C" int aml_lib_login_guarded(const char *username, const char *password)

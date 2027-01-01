@@ -92,6 +92,10 @@ int drm_lib_debug_enabled(void);
  * Returns 0 on success, -1 on failure. */
 int drm_lib_login(const char *username, const char *password);
 
+/* drm_lib_refresh_tokens — renew the saved account tokens of the running session (0 on success). Call it only
+ * through hybris_refresh_tokens. */
+int drm_lib_refresh_tokens(void);
+
 /* Why the last sign-in or init failed, in words fit for the sign-in form ("" when unknown). */
 const char *drm_lib_last_error(void);
 
