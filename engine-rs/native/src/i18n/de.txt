@@ -596,3 +596,65 @@
 595|Ordner ausblenden
 596|Ordner entfernen
 597|Geschrieben von:
+598|Updates
+599|Automatisch suchen
+600|Beim Start von Adam und einmal täglich
+601|Benachrichtigen
+602|Melden, wenn eine neue Version verfügbar ist
+603|Geplante Updates
+604|Zu einer festen Zeit laden und installieren, wenn Adam nichts tut
+605|Update-Kanal
+606|Tag
+607|Update-Zeit
+608|Version
+609|Status
+610|Stabil
+611|Nightly
+612|Jeden Tag
+613|Wöchentlich
+614|Montag
+615|Dienstag
+616|Mittwoch
+617|Donnerstag
+618|Freitag
+619|Samstag
+620|Sonntag
+621|Noch nicht gesucht
+622|Suche nach Updates …
+623|Adam ist aktuell
+624|Noch keine stabile Version dieser App
+625|Eine neue Version ist verfügbar
+626|Eine ältere stabile Version ist verfügbar
+627|Update zur nächsten geplanten Zeit, {}
+628|{} wird geladen
+629|Ältere Version geladen. Zum Wechseln für das Update neu starten
+630|Bereit. Für das Update neu starten
+631|Verschoben auf {}
+632|Bereit. Installation nach {}, wenn Adam nichts tut
+633|Warten, bis Adam nichts tut
+634|Neustart in {} Sekunden
+635|Update fehlgeschlagen: {}
+636|Keine Verbindung zu GitHub
+637|GitHub hat nicht geantwortet (HTTP {})
+638|Diese Version hat kein Paket für diese Art der Installation
+639|Build {}
+640|Das Update konnte nicht installiert werden
+641|Das geladene Update wurde geändert oder entfernt
+642|Die Warteschlange konnte nach dem Update nicht wiederhergestellt werden
+643|Einige Dateien der Warteschlange sind nicht mehr vorhanden
+644|Suchen
+645|Jetzt aktualisieren
+646|Zum Aktualisieren neu starten
+647|Download verwerfen
+648|Versionsseite öffnen
+649|Nicht jetzt
+650|Später
+651|Neuigkeiten
+652|Weiterarbeiten
+653|Jetzt neu starten
+654|Downloads laufen noch
+655|Ein Neustart bricht sie ab; sie müssen neu gestartet werden.
+656|Nach Updates suchen
+657|Stunde
+658|Minute
+659|AM oder PM

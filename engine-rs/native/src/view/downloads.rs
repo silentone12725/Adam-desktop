@@ -43,6 +43,11 @@ pub struct Dl {
 }
 
 impl Dl {
+    /// A download or export is queued or running.
+    pub(super) fn working(&self) -> bool {
+        self.jobs.iter().any(|j| !j.phase.is_terminal())
+    }
+
     pub fn new(cx: &mut Context<App>) -> Dl {
         Dl {
             open: false,

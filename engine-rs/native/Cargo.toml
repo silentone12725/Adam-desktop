@@ -45,6 +45,8 @@ url = "2"
 # Where one letter on screen ends and the next begins (lyrics in Indic, Thai and other writing with marks).
 unicode-segmentation = "1"
 sha2 = "0.10"
+# The signature on update manifests (already in the build, under rustls).
+aws-lc-rs = "1"
 hmac = "0.12"
 getrandom = "0.3"
 
@@ -65,7 +67,7 @@ sha1 = "0.11"
 # The window handle the compositor blur is attached to.
 raw-window-handle = "0.6"
 aes-gcm = "0.10"
-windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Globalization", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 
 

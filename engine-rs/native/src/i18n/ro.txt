@@ -596,3 +596,65 @@
 595|Ascunde dosarul
 596|Elimină dosarul
 597|Compus de:
+598|Actualizări
+599|Verifică automat
+600|La pornirea Adam și o dată pe zi
+601|Anunță-mă
+602|Spune când există o versiune nouă
+603|Actualizări programate
+604|Descarcă și instalează la o oră stabilită, când Adam e inactiv
+605|Canal de actualizare
+606|Zi
+607|Ora actualizării
+608|Versiune
+609|Stare
+610|Stabil
+611|Nightly
+612|În fiecare zi
+613|Săptămânal
+614|Luni
+615|Marți
+616|Miercuri
+617|Joi
+618|Vineri
+619|Sâmbătă
+620|Duminică
+621|Încă neverificat
+622|Se caută actualizări…
+623|Adam este la zi
+624|Încă nu există o versiune stabilă a aplicației
+625|Este disponibilă o versiune nouă
+626|Este disponibilă o versiune stabilă mai veche
+627|Se actualizează la următoarea oră programată, {}
+628|Se descarcă {}
+629|Versiune mai veche descărcată. Repornește pentru a trece la ea
+630|Gata. Repornește pentru actualizare
+631|Amânat până la {}
+632|Gata. Se instalează după {}, când Adam e inactiv
+633|Se așteaptă ca Adam să fie inactiv
+634|Repornire în {} secunde
+635|Actualizarea a eșuat: {}
+636|Nu există conexiune la GitHub
+637|GitHub nu a răspuns (HTTP {})
+638|Această versiune nu are pachet pentru acest tip de instalare
+639|compilarea {}
+640|Actualizarea nu a putut fi instalată
+641|Actualizarea descărcată a fost modificată sau ștearsă
+642|Coada nu a putut fi restaurată după actualizare
+643|Unele fișiere din coadă nu mai există
+644|Verifică
+645|Actualizează acum
+646|Repornește pentru actualizare
+647|Șterge descărcarea
+648|Deschide pagina versiunii
+649|Nu acum
+650|Mai târziu
+651|Noutăți
+652|Continuă lucrul
+653|Repornește acum
+654|Încă se descarcă
+655|Repornirea le oprește; vor trebui pornite din nou.
+656|Caută actualizări
+657|Oră
+658|Minut
+659|AM sau PM

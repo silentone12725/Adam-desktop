@@ -596,3 +596,65 @@
 595|Skjul mappe
 596|Fjern mappe
 597|Skrevet av:
+598|Oppdateringer
+599|Se etter automatisk
+600|Når Adam starter, og en gang om dagen
+601|Varsle meg
+602|Si fra når det finnes en ny versjon
+603|Planlagte oppdateringer
+604|Last ned og installer til fast tid, når Adam er ledig
+605|Oppdateringskanal
+606|Dag
+607|Oppdateringstidspunkt
+608|Versjon
+609|Status
+610|Stabil
+611|Nightly
+612|Hver dag
+613|Hver uke
+614|Mandag
+615|Tirsdag
+616|Onsdag
+617|Torsdag
+618|Fredag
+619|Lørdag
+620|Søndag
+621|Ikke sjekket ennå
+622|Ser etter oppdateringer…
+623|Adam er oppdatert
+624|Ingen stabil versjon av appen ennå
+625|En ny versjon er tilgjengelig
+626|En eldre stabil versjon er tilgjengelig
+627|Oppdaterer ved neste planlagte tidspunkt, {}
+628|Laster ned {}
+629|Eldre versjon lastet ned. Start på nytt for å oppdatere og bytte
+630|Klar. Start på nytt for å oppdatere
+631|Utsatt til {}
+632|Klar. Installeres etter {}, når Adam er ledig
+633|Venter til Adam er ledig
+634|Starter på nytt om {} sekunder
+635|Oppdateringen mislyktes: {}
+636|Ingen tilkobling til GitHub
+637|GitHub svarte ikke (HTTP {})
+638|Denne utgivelsen har ingen pakke for denne typen installasjon
+639|bygg {}
+640|Oppdateringen kunne ikke installeres
+641|Den nedlastede oppdateringen er endret eller fjernet
+642|Køen kunne ikke gjenopprettes etter oppdateringen
+643|Noen filer i køen finnes ikke lenger
+644|Se etter
+645|Oppdater nå
+646|Start på nytt for å oppdatere
+647|Forkast nedlastingen
+648|Åpne utgivelsessiden
+649|Ikke nå
+650|Senere
+651|Nyheter
+652|Fortsett
+653|Start på nytt nå
+654|Nedlastinger pågår fortsatt
+655|Omstart stopper dem; de må startes på nytt.
+656|Se etter oppdateringer
+657|Time
+658|Minutt
+659|AM eller PM

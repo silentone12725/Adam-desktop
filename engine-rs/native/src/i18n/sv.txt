@@ -596,3 +596,65 @@
 595|Dölj mapp
 596|Ta bort mapp
 597|Skriven av:
+598|Uppdateringar
+599|Sök automatiskt
+600|När Adam startar och en gång om dagen
+601|Meddela mig
+602|Säg till när en ny version finns
+603|Schemalagda uppdateringar
+604|Hämta och installera vid en bestämd tid, när Adam är ledig
+605|Uppdateringskanal
+606|Dag
+607|Uppdateringstid
+608|Version
+609|Status
+610|Stabil
+611|Nightly
+612|Varje dag
+613|Varje vecka
+614|Måndag
+615|Tisdag
+616|Onsdag
+617|Torsdag
+618|Fredag
+619|Lördag
+620|Söndag
+621|Inte sökt ännu
+622|Söker efter uppdateringar…
+623|Adam är uppdaterad
+624|Ingen stabil version av appen ännu
+625|En ny version finns
+626|En äldre stabil version finns
+627|Uppdaterar vid nästa schemalagda tid, {}
+628|Hämtar {}
+629|Äldre version hämtad. Starta om för att uppdatera och byta
+630|Klar. Starta om för att uppdatera
+631|Uppskjuten till {}
+632|Klar. Installeras efter {}, när Adam är ledig
+633|Väntar tills Adam är ledig
+634|Startar om om {} sekunder
+635|Uppdateringen misslyckades: {}
+636|Ingen anslutning till GitHub
+637|GitHub svarade inte (HTTP {})
+638|Den här utgåvan har inget paket för den här typen av installation
+639|bygge {}
+640|Uppdateringen kunde inte installeras
+641|Den hämtade uppdateringen har ändrats eller tagits bort
+642|Kön kunde inte återställas efter uppdateringen
+643|Vissa filer i kön finns inte längre
+644|Sök
+645|Uppdatera nu
+646|Starta om för att uppdatera
+647|Ta bort hämtningen
+648|Öppna utgåvans sida
+649|Inte nu
+650|Senare
+651|Nyheter
+652|Fortsätt arbeta
+653|Starta om nu
+654|Hämtningar pågår fortfarande
+655|En omstart stoppar dem; de måste startas igen.
+656|Sök efter uppdateringar
+657|Timme
+658|Minut
+659|AM eller PM

@@ -596,3 +596,65 @@
 595|Skjul mappe
 596|Fjern mappe
 597|Skrevet af:
+598|Opdateringer
+599|Søg automatisk
+600|Når Adam starter, og en gang om dagen
+601|Giv mig besked
+602|Sig til, når der er en ny version
+603|Planlagte opdateringer
+604|Hent og installer på et fast tidspunkt, når Adam er ledig
+605|Opdateringskanal
+606|Dag
+607|Opdateringstidspunkt
+608|Version
+609|Status
+610|Stabil
+611|Nightly
+612|Hver dag
+613|Hver uge
+614|Mandag
+615|Tirsdag
+616|Onsdag
+617|Torsdag
+618|Fredag
+619|Lørdag
+620|Søndag
+621|Ikke søgt endnu
+622|Søger efter opdateringer…
+623|Adam er opdateret
+624|Der er endnu ingen stabil version af appen
+625|Der er en ny version
+626|Der er en ældre stabil version
+627|Opdaterer på næste planlagte tidspunkt, {}
+628|Henter {}
+629|Ældre version hentet. Genstart for at opdatere og skifte
+630|Klar. Genstart for at opdatere
+631|Udskudt til {}
+632|Klar. Installeres efter {}, når Adam er ledig
+633|Venter, til Adam er ledig
+634|Genstarter om {} sekunder
+635|Opdateringen mislykkedes: {}
+636|Ingen forbindelse til GitHub
+637|GitHub svarede ikke (HTTP {})
+638|Denne udgivelse har ingen pakke til denne type installation
+639|build {}
+640|Opdateringen kunne ikke installeres
+641|Den hentede opdatering er ændret eller fjernet
+642|Køen kunne ikke gendannes efter opdateringen
+643|Nogle filer i køen findes ikke længere
+644|Søg
+645|Opdater nu
+646|Genstart for at opdatere
+647|Kassér hentningen
+648|Åbn udgivelsessiden
+649|Ikke nu
+650|Senere
+651|Nyheder
+652|Arbejd videre
+653|Genstart nu
+654|Der hentes stadig
+655|En genstart stopper dem; de skal startes igen.
+656|Søg efter opdateringer
+657|Time
+658|Minut
+659|AM eller PM

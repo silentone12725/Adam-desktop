@@ -24,7 +24,8 @@ cp "$PARTS"/android-stubs/*.so "$OUT/android-stubs/"
 cp "$FFMPEG" "$OUT/ffmpeg/ffmpeg.exe"
 cp "$(dirname "$FFMPEG")/ffprobe.exe" "$OUT/ffmpeg/ffprobe.exe"
 cp "$REPO/drm/fairplay-libs.lock" "$OUT/"
-printf 'version=%s\ncommit=%s\n' "$VERSION" "$(git -C "$REPO" rev-parse --short HEAD)" > "$OUT/BUILD_INFO"
+printf 'version=%s\nbuild=%s\nchannel=%s\ncommit=%s\nbuilt=%s\n' "$VERSION" "$(cat "$REPO/engine-rs/native/BUILD_NUMBER")" \
+    "${ADAM_CHANNEL:-nightly}" "$(git -C "$REPO" rev-parse --short HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/BUILD_INFO"
 leak=$(find "$OUT" \( -name MUSIC_TOKEN -o -name STOREFRONT_ID -o -name mpl_db -o -name adi.pb \) -print -quit)
 [ -z "$leak" ] || { echo "a session file is in the package: $leak" >&2; exit 1; }
 

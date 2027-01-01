@@ -596,3 +596,65 @@
 595|Ẩn thư mục
 596|Xóa thư mục
 597|Sáng tác:
+598|Cập nhật
+599|Tự động kiểm tra
+600|Khi Adam khởi động và mỗi ngày một lần
+601|Báo cho tôi
+602|Báo khi có phiên bản mới
+603|Cập nhật theo lịch
+604|Tải và cài đặt vào giờ đã đặt, khi Adam rảnh
+605|Kênh cập nhật
+606|Ngày
+607|Giờ cập nhật
+608|Phiên bản
+609|Trạng thái
+610|Ổn định
+611|Nightly
+612|Mỗi ngày
+613|Hằng tuần
+614|Thứ Hai
+615|Thứ Ba
+616|Thứ Tư
+617|Thứ Năm
+618|Thứ Sáu
+619|Thứ Bảy
+620|Chủ Nhật
+621|Chưa kiểm tra
+622|Đang kiểm tra bản cập nhật…
+623|Adam đã là bản mới nhất
+624|Ứng dụng này chưa có bản ổn định
+625|Có phiên bản mới
+626|Có phiên bản ổn định cũ hơn
+627|Sẽ cập nhật vào giờ đã lên lịch tiếp theo, {}
+628|Đang tải {}
+629|Đã tải bản cũ hơn. Khởi động lại để chuyển
+630|Sẵn sàng. Khởi động lại để cập nhật
+631|Hoãn đến {}
+632|Sẵn sàng. Cài đặt sau {}, khi Adam rảnh
+633|Đang chờ Adam rảnh
+634|Khởi động lại sau {} giây
+635|Cập nhật thất bại: {}
+636|Không kết nối được GitHub
+637|GitHub không trả lời (HTTP {})
+638|Bản phát hành này không có gói cho kiểu cài đặt này
+639|bản dựng {}
+640|Không cài được bản cập nhật
+641|Bản cập nhật đã tải bị thay đổi hoặc bị xóa
+642|Không khôi phục được hàng đợi sau khi cập nhật
+643|Một số tệp trong hàng đợi không còn nữa
+644|Kiểm tra
+645|Cập nhật ngay
+646|Khởi động lại để cập nhật
+647|Bỏ bản tải
+648|Mở trang phát hành
+649|Chưa phải lúc
+650|Để sau
+651|Có gì mới
+652|Tiếp tục làm việc
+653|Khởi động lại ngay
+654|Vẫn đang tải xuống
+655|Khởi động lại sẽ dừng chúng; phải bắt đầu lại.
+656|Kiểm tra bản cập nhật
+657|Giờ
+658|Phút
+659|AM hoặc PM

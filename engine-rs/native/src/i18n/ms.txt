@@ -596,3 +596,65 @@
 595|Sembunyikan Folder
 596|Alih Keluar Folder
 597|Ditulis oleh:
+598|Kemas kini
+599|Semak secara automatik
+600|Apabila Adam dibuka, dan sekali sehari
+601|Maklumkan saya
+602|Beritahu apabila ada versi baharu
+603|Kemas kini berjadual
+604|Muat turun dan pasang pada masa ditetapkan, apabila Adam melahu
+605|Saluran kemas kini
+606|Hari
+607|Masa kemas kini
+608|Versi
+609|Status
+610|Stabil
+611|Nightly
+612|Setiap hari
+613|Mingguan
+614|Isnin
+615|Selasa
+616|Rabu
+617|Khamis
+618|Jumaat
+619|Sabtu
+620|Ahad
+621|Belum disemak
+622|Menyemak kemas kini…
+623|Adam sudah terkini
+624|Belum ada keluaran stabil aplikasi ini
+625|Versi baharu tersedia
+626|Versi stabil yang lebih lama tersedia
+627|Dikemas kini pada jadual seterusnya, {}
+628|Memuat turun {}
+629|Versi lama sudah dimuat turun. Mulakan semula untuk bertukar
+630|Sedia. Mulakan semula untuk mengemas kini
+631|Ditangguhkan hingga {}
+632|Sedia. Dipasang selepas {}, apabila Adam melahu
+633|Menunggu Adam melahu
+634|Dimulakan semula dalam {} saat
+635|Kemas kini gagal: {}
+636|Tiada sambungan ke GitHub
+637|GitHub tidak menjawab (HTTP {})
+638|Keluaran ini tiada pakej untuk jenis pemasangan ini
+639|binaan {}
+640|Kemas kini tidak dapat dipasang
+641|Kemas kini yang dimuat turun telah diubah atau dibuang
+642|Baris gilir tidak dapat dipulihkan selepas kemas kini
+643|Sesetengah fail dalam baris gilir sudah tiada
+644|Semak
+645|Kemas kini sekarang
+646|Mulakan semula untuk kemas kini
+647|Buang muat turun
+648|Buka halaman keluaran
+649|Bukan sekarang
+650|Kemudian
+651|Apa yang baharu
+652|Teruskan kerja
+653|Mulakan semula sekarang
+654|Muat turun masih berjalan
+655|Memulakan semula akan menghentikannya; ia mesti dimulakan lagi.
+656|Semak kemas kini
+657|Jam
+658|Minit
+659|AM atau PM

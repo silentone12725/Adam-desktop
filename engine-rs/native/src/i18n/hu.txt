@@ -596,3 +596,65 @@
 595|Mappa elrejtése
 596|Mappa eltávolítása
 597|Szerzők:
+598|Frissítések
+599|Automatikus keresés
+600|Az Adam indításakor és naponta egyszer
+601|Értesítsen
+602|Szóljon, ha új verzió érhető el
+603|Ütemezett frissítések
+604|Letöltés és telepítés adott időben, amikor az Adam tétlen
+605|Frissítési csatorna
+606|Nap
+607|Frissítés időpontja
+608|Verzió
+609|Állapot
+610|Stabil
+611|Nightly
+612|Minden nap
+613|Hetente
+614|Hétfő
+615|Kedd
+616|Szerda
+617|Csütörtök
+618|Péntek
+619|Szombat
+620|Vasárnap
+621|Még nem volt keresés
+622|Frissítések keresése…
+623|Az Adam naprakész
+624|Ennek az alkalmazásnak még nincs stabil kiadása
+625|Új verzió érhető el
+626|Régebbi stabil verzió érhető el
+627|Frissítés a következő ütemezett időben: {}
+628|Letöltés: {}
+629|Régebbi verzió letöltve. A váltáshoz indítsa újra
+630|Kész. A frissítéshez indítsa újra
+631|Elhalasztva eddig: {}
+632|Kész. Telepítés {} után, amikor az Adam tétlen
+633|Várakozás, amíg az Adam tétlen lesz
+634|Újraindítás {} másodperc múlva
+635|A frissítés nem sikerült: {}
+636|Nincs kapcsolat a GitHubbal
+637|A GitHub nem válaszolt (HTTP {})
+638|Ebben a kiadásban nincs csomag ehhez a telepítési módhoz
+639|{}. build
+640|A frissítést nem sikerült telepíteni
+641|A letöltött frissítést módosították vagy eltávolították
+642|A lejátszási sort nem sikerült visszaállítani a frissítés után
+643|A sor néhány fájlja már nem létezik
+644|Keresés
+645|Frissítés most
+646|Újraindítás és frissítés
+647|Letöltés elvetése
+648|Kiadás oldalának megnyitása
+649|Most nem
+650|Később
+651|Újdonságok
+652|Dolgozom tovább
+653|Újraindítás most
+654|Még folynak letöltések
+655|Az újraindítás leállítja őket; újra kell indítani mindegyiket.
+656|Frissítések keresése
+657|Óra
+658|Perc
+659|AM vagy PM

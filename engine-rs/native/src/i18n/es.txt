@@ -596,3 +596,65 @@
 595|Ocultar carpeta
 596|Eliminar carpeta
 597|Compuesta por:
+598|Actualizaciones
+599|Buscar automáticamente
+600|Al abrir Adam y una vez al día
+601|Avisarme
+602|Avisar cuando haya una versión nueva
+603|Actualizaciones programadas
+604|Descargar e instalar a una hora fija, cuando Adam esté inactivo
+605|Canal de actualización
+606|Día
+607|Hora de actualización
+608|Versión
+609|Estado
+610|Estable
+611|Nightly
+612|Cada día
+613|Cada semana
+614|Lunes
+615|Martes
+616|Miércoles
+617|Jueves
+618|Viernes
+619|Sábado
+620|Domingo
+621|Aún no se ha buscado
+622|Buscando actualizaciones…
+623|Adam está actualizado
+624|Todavía no hay versión estable de esta app
+625|Hay una versión nueva disponible
+626|Hay una versión estable anterior disponible
+627|Se actualizará a la próxima hora programada, {}
+628|Descargando {}
+629|Versión anterior descargada. Reinicia para actualizar y cambiar
+630|Listo. Reinicia para actualizar
+631|Aplazado hasta {}
+632|Listo. Se instalará después de {}, cuando Adam esté inactivo
+633|Esperando a que Adam esté inactivo
+634|Reinicio en {} segundos
+635|Error al actualizar: {}
+636|Sin conexión con GitHub
+637|GitHub no respondió (HTTP {})
+638|Esta versión no tiene paquete para este tipo de instalación
+639|compilación {}
+640|No se pudo instalar la actualización
+641|La actualización descargada se ha modificado o eliminado
+642|No se pudo restaurar la cola tras la actualización
+643|Algunos archivos de la cola ya no existen
+644|Buscar
+645|Actualizar ahora
+646|Reiniciar para actualizar
+647|Descartar descarga
+648|Abrir página de la versión
+649|Ahora no
+650|Más tarde
+651|Novedades
+652|Seguir trabajando
+653|Reiniciar ahora
+654|Aún hay descargas en curso
+655|Reiniciar las detiene; habrá que empezarlas de nuevo.
+656|Buscar actualizaciones
+657|Hora
+658|Minuto
+659|AM o PM

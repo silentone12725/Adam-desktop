@@ -39,6 +39,8 @@ mod session;
 mod queue_rules;
 mod library_actions;
 mod settings;
+mod update_ui;
+mod wheel;
 pub mod shell;
 mod signin;
 mod signin_sheet;
@@ -260,6 +262,10 @@ pub struct App {
     audio_devices: Vec<(String, String)>,
     /// The list of output devices is showing under its row.
     drop: dropdown::Dropdown,
+    /// The updater, the open time wheel, and the button that opens it.
+    upd: update_ui::Updating,
+    wheel: Option<wheel::Wheel>,
+    upd_time_focus: gpui::FocusHandle,
     /// The device identity, once Settings has read it.
     identity: Option<crate::engine::Identity>,
     /// The link schemes the system opens with this app.
@@ -693,6 +699,9 @@ impl App {
             eq: Default::default(),
             audio_devices: Vec::new(),
             drop: Default::default(),
+            upd: update_ui::Updating::new(crate::update::install::Kind::Manual),
+            wheel: None,
+            upd_time_focus: cx.focus_handle(),
             identity: None,
             link_active: Vec::new(),
             key_capture: None,
@@ -781,6 +790,7 @@ impl App {
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
         app.web_only = load::web_only();
         app.restore_resume(cx);
+        app.start_updates(cx);
         app.consent = consent::Consent::needed();
         // The session is saved as the app closes, whatever way it closes.
         cx.on_app_quit(|app, _| {

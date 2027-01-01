@@ -596,3 +596,65 @@
 595|Sakrij mapu
 596|Ukloni mapu
 597|Autori:
+598|Ažuriranja
+599|Provjeravaj automatski
+600|Pri pokretanju Adama i jednom dnevno
+601|Obavijesti me
+602|Javi kad je dostupna nova verzija
+603|Zakazana ažuriranja
+604|Preuzmi i instaliraj u određeno vrijeme, kad Adam miruje
+605|Kanal ažuriranja
+606|Dan
+607|Vrijeme ažuriranja
+608|Verzija
+609|Stanje
+610|Stabilna
+611|Nightly
+612|Svaki dan
+613|Tjedno
+614|Ponedjeljak
+615|Utorak
+616|Srijeda
+617|Četvrtak
+618|Petak
+619|Subota
+620|Nedjelja
+621|Još nije provjereno
+622|Traže se ažuriranja…
+623|Adam je ažuran
+624|Još nema stabilne verzije ove aplikacije
+625|Dostupna je nova verzija
+626|Dostupna je starija stabilna verzija
+627|Ažurira se u sljedeće zakazano vrijeme, {}
+628|Preuzimanje {}
+629|Starija verzija preuzeta. Ponovno pokrenite za prelazak
+630|Spremno. Ponovno pokrenite za ažuriranje
+631|Odgođeno do {}
+632|Spremno. Instalira se nakon {}, kad Adam miruje
+633|Čeka se da Adam miruje
+634|Ponovno pokretanje za {} s
+635|Ažuriranje nije uspjelo: {}
+636|Nema veze s GitHubom
+637|GitHub nije odgovorio (HTTP {})
+638|Ovo izdanje nema paket za ovu vrstu instalacije
+639|međuverzija {}
+640|Ažuriranje se nije moglo instalirati
+641|Preuzeto ažuriranje je izmijenjeno ili uklonjeno
+642|Red se nije mogao vratiti nakon ažuriranja
+643|Neke datoteke iz reda više ne postoje
+644|Provjeri
+645|Ažuriraj sada
+646|Ponovno pokreni za ažuriranje
+647|Odbaci preuzimanje
+648|Otvori stranicu izdanja
+649|Ne sada
+650|Kasnije
+651|Što je novo
+652|Nastavi raditi
+653|Ponovno pokreni sada
+654|Preuzimanja još traju
+655|Ponovno pokretanje ih prekida; morat će se pokrenuti iznova.
+656|Provjeri ažuriranja
+657|Sat
+658|Minuta
+659|AM ili PM

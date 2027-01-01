@@ -229,8 +229,21 @@ for exe in /proc/[0-9]*/exe; do
     esac
 done
 
-rm -rf "$INSTALL_DIR"
-mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
+# The old version is kept aside until the new one is in its place, and put back if that fails.
+OLD="$INSTALL_DIR.old.$$"
+rm -rf "$OLD"
+if [ -e "$INSTALL_DIR" ] && ! mv "$INSTALL_DIR" "$OLD"; then
+    echo "Error: could not move the old version aside"
+    rm -rf "$STAGE"
+    exit 1
+fi
+if ! mv "$STAGE" "$INSTALL_DIR"; then
+    echo "Error: could not move the new files into $INSTALL_DIR"
+    if [ -e "$OLD" ]; then mv "$OLD" "$INSTALL_DIR"; fi
+    rm -rf "$STAGE"
+    exit 1
+fi
+rm -rf "$OLD"
 
 # The native app keeps its files beside the program; the Electron app had them in resources/.
 RES="$INSTALL_DIR"

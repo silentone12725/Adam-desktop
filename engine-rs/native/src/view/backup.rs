@@ -10,6 +10,14 @@ use serde_json::{Map, Value, json};
 use super::App;
 
 fn private(key: &str) -> bool {
+    // What the updater remembers is this computer's history, not a choice.
+    const HISTORY: [&str; 10] = [
+        "update_last_run", "update_later", "update_announced", "update_ready", "update_failed_build",
+        "update_postponed_until", "update_installing", "update_restore", "update_mini", "update_since",
+    ];
+    if HISTORY.contains(&key) {
+        return true;
+    }
     matches!(key, "lastfm_sk" | "lastfm_user" | "lb_token" | "lb_user" | "eq_setup" | "apple_id" | "apple_id_verified") || key.starts_with("telemetry_")
 }
 
@@ -111,6 +119,7 @@ impl App {
     }
 
     fn restore(&mut self, prefs: Map<String, Value>, scale: Option<f32>, eq: Option<String>, cx: &mut Context<Self>) {
+        let updates = prefs.keys().any(|k| k.starts_with("update_"));
         for (k, v) in prefs {
             crate::prefs::set(&k, v);
         }
@@ -135,6 +144,9 @@ impl App {
             });
         })
         .detach();
+        if updates {
+            self.update_settings_loaded(cx);
+        }
     }
 
     /// Takes a stylesheet's variables as the theme's.

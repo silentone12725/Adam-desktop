@@ -47,6 +47,9 @@ fn wired(row: &Row) -> bool {
                 | "mvcache"
                 | "libsync"
                 | "history"
+                | "update_auto"
+                | "update_notify"
+                | "update_schedule"
         ) || id.starts_with("link_"),
         Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label) || super::audio_settings::wired_value(label),
         Info(..) | Live(_) | Dl(_) => true,
@@ -85,6 +88,20 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                         "Keep the music playing after you close the window",
                         true,
                     ),
+                ],
+            ),
+            (
+                "Updates",
+                &[
+                    Live("upd-version"),
+                    Live("upd-status"),
+                    Value("Update channel", ""),
+                    Toggle("update_auto", "Check automatically", "When Adam starts, and once a day", true),
+                    Toggle("update_notify", "Notify me", "Say when a new version is available", true),
+                    Toggle("update_schedule", "Scheduled updates", "Download and install at a set time, when Adam is idle", false),
+                    Value("Repeat", ""),
+                    Value("Day", ""),
+                    Live("upd-time"),
                 ],
             ),
             ("Keyboard Shortcuts", &[Live("keys")]),
@@ -342,7 +359,7 @@ fn label_cell(label: &str, hint: &str) -> Div {
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => crate::autostart::enabled(),
-        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "arttheme" | "miniart" | "window_blur" | "lossless" | "resume" | "libsync" | "history" => {
+        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "arttheme" | "miniart" | "window_blur" | "lossless" | "resume" | "libsync" | "history" | "update_auto" | "update_notify" | "update_schedule" => {
             crate::prefs::get_bool(id, default)
         }
         _ if id.starts_with("link_") => crate::links::claimed().contains(&&id[5..]),
@@ -540,7 +557,12 @@ impl App {
                 if matches!(row, Action("Remove custom CSS", _)) && crate::prefs::get_str("custom_css").is_none() {
                     continue;
                 }
-                let live = wired(row);
+                if matches!(row, Value("Day", _)) && !super::update_ui::weekly() {
+                    continue;
+                }
+                // The schedule's own rows wait for the schedule to be on.
+                let off = matches!(row, Value("Repeat" | "Day", _) | Live("upd-time")) && !super::update_ui::scheduled();
+                let live = wired(row) && !off;
                 let el: Div = match row {
                     Toggle(id, label, s, default) => {
                         let on = toggle_on(self, id, *default);
@@ -674,6 +696,22 @@ impl App {
                     Dl(id) => {
                         let (l, r) = self.dl_row(id, si * 100 + ri, cx);
                         line(l, r)
+                    }
+                    Live("upd-version") => line(
+                        label_cell("Version", ""),
+                        div()
+                            .text_size(px(13.))
+                            .text_color(white(0.6))
+                            .child(super::update_ui::version_text())
+                            .into_any_element(),
+                    ),
+                    Live("upd-status") => {
+                        let (l, r) = self.update_status_row(cx);
+                        line(l, r)
+                    }
+                    Live("upd-time") => {
+                        let button = self.update_time_button(cx);
+                        line(label_cell("Update time", ""), button)
                     }
                     Live("forget") => {
                         let armed = self.forget_armed;
@@ -1036,7 +1074,7 @@ impl App {
                 .justify_center()
                 .bg(rgba(0x00000066))
                 .track_focus(&self.focus)
-                .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, window, cx| {
                     // A shortcut being reassigned takes the next key; Esc leaves it as it was.
                     if let Some(id) = app.key_capture {
                         if ev.keystroke.key == "escape" {
@@ -1056,6 +1094,11 @@ impl App {
                     if ev.keystroke.key == "escape" && app.drop.open.take().is_some() {
                         cx.stop_propagation();
                         cx.notify();
+                        return;
+                    }
+                    // The one control of the page the keyboard reaches: the update time.
+                    if ev.keystroke.key == "tab" && app.settings == Some(0) && super::update_ui::scheduled() {
+                        window.focus(&app.upd_time_focus, cx);
                         return;
                     }
                     if ev.keystroke.key == "escape" {
@@ -1078,7 +1121,7 @@ impl App {
 
 impl App {
     /// Flips a live toggle (the others never get here: their rows are covered).
-    fn flip_setting(&mut self, id: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn flip_setting(&mut self, id: &'static str, cx: &mut Context<Self>) {
         match id {
             "login" => crate::autostart::set(!crate::autostart::enabled()),
             "discord" => {
@@ -1089,6 +1132,11 @@ impl App {
                 } else if let Some(n) = self.now.clone().filter(|n| !n.loading && n.len_ms > 0) {
                     crate::social::discord_set(&self.social_track(&n), n.playing, n.live_pos());
                 }
+            }
+            "update_auto" | "update_notify" | "update_schedule" => {
+                let now = !crate::prefs::get_bool(id, id != "update_schedule");
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+                self.update_toggled(id, now, cx);
             }
             "lastfm_on" | "lb_on" => {
                 let now = !crate::prefs::get_bool(id, true);
@@ -1441,6 +1489,7 @@ impl App {
                 super::resume::forget();
                 save_scale(1.0);
                 crate::autostart::set(false);
+                self.update_settings_loaded(cx);
                 self.apply_window_blur(cx);
                 self.toggles.clear();
                 self.players.clear();

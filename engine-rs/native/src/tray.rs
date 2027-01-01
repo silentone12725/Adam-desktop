@@ -20,6 +20,22 @@ pub enum TrayCmd {
     Mini,
     Restart,
     Quit,
+    /// "Check for updates", or "Restart to update" once one is downloaded.
+    Update,
+    /// Put off the restart that is counting down.
+    NotNow,
+    /// A notice was clicked: show the window.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Open,
+}
+
+/// What the tray says about updates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TrayUpdate {
+    #[default]
+    Check,
+    Ready,
+    CountingDown,
 }
 
 /// What the tray's menu and tooltip say. The app's state is the app's to report.
@@ -29,11 +45,12 @@ pub struct TrayState {
     pub mini: bool,
     /// "Title — Artist" of the song now playing, for the tooltip.
     pub tooltip: String,
+    pub update: TrayUpdate,
 }
 
 /// The menu: id, label (None for a separator).
 pub fn menu_items(s: &TrayState) -> Vec<(i32, Option<&'static str>)> {
-    vec![
+    let mut items = vec![
         (1, Some("Show/Hide Window")),
         (2, Some("Maximise/Restore")),
         (3, None),
@@ -45,7 +62,14 @@ pub fn menu_items(s: &TrayState) -> Vec<(i32, Option<&'static str>)> {
         (9, None),
         (10, Some("Restart App")),
         (11, Some("Exit")),
-    ]
+    ];
+    // Above "Restart App".
+    let at = items.len() - 2;
+    items.insert(at, (12, Some(if s.update == TrayUpdate::Check { "Check for updates" } else { "Restart to update" })));
+    if s.update == TrayUpdate::CountingDown {
+        items.insert(at + 1, (13, Some("Not now")));
+    }
+    items
 }
 
 pub fn cmd_of_item(id: i32) -> Option<TrayCmd> {
@@ -58,6 +82,8 @@ pub fn cmd_of_item(id: i32) -> Option<TrayCmd> {
         8 => TrayCmd::Mini,
         10 => TrayCmd::Restart,
         11 => TrayCmd::Quit,
+        12 => TrayCmd::Update,
+        13 => TrayCmd::NotNow,
         _ => return None,
     })
 }
@@ -74,6 +100,12 @@ fn icon_rgba(size: u32) -> Option<Vec<u8>> {
 pub use sni::Tray;
 #[cfg(windows)]
 pub use win::Tray;
+
+/// Shows `title` and `body` as a notification from the tray icon.
+#[cfg(windows)]
+pub fn notice(title: &str, body: &str) {
+    win::notice(title, body);
+}
 
 /// Takes the icon away as the app closes: Windows otherwise leaves it until the pointer crosses it.
 pub fn remove_icon() {
@@ -459,9 +491,9 @@ mod sni {
         fn the_menu_lists_answers_and_sends_commands() {
             let (_, menu, rx, st) = rig();
             let (rev, (root, rootprops, kids)) = menu.get_layout(0, -1, vec![]);
-            assert_eq!((rev, root, kids.len()), (1, 0, 11));
+            assert_eq!((rev, root, kids.len()), (1, 0, 12));
             assert!(rootprops.contains_key("children-display"));
-            assert_eq!(menu.get_group_properties(vec![], vec![]).len(), 11);
+            assert_eq!(menu.get_group_properties(vec![], vec![]).len(), 12);
             assert_eq!(menu.get_group_properties(vec![1, 7], vec![]).len(), 2);
             assert!(menu.get_property(1, "label".into()).is_ok());
             assert!(menu.get_property(3, "type".into()).is_ok());
@@ -507,7 +539,7 @@ mod win {
     use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
-        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+        NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -523,7 +555,7 @@ mod win {
     const ICON_ID: u32 = 1;
 
     static SENDER: OnceLock<Mutex<Sender<TrayCmd>>> = OnceLock::new();
-    static STATE: Mutex<TrayState> = Mutex::new(TrayState { mini: false, tooltip: String::new() });
+    static STATE: Mutex<TrayState> = Mutex::new(TrayState { mini: false, tooltip: String::new(), update: super::TrayUpdate::Check });
     static WINDOW: Mutex<isize> = Mutex::new(0);
     static ICON: Mutex<isize> = Mutex::new(0);
 
@@ -562,6 +594,32 @@ mod win {
         let end = text.char_indices().find(|(_, c)| { units += c.len_utf16(); units > 127 }).map(|(i, _)| i);
         text.truncate(end.unwrap_or(text.len()));
         wide(&text)
+    }
+
+    /// A balloon from the icon, which Windows shows as a notification.
+    pub fn notice(title: &str, body: &str) {
+        let hwnd = WINDOW.lock().map(|w| *w).unwrap_or(0);
+        if hwnd == 0 {
+            return;
+        }
+        let mut data = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: HWND(hwnd as *mut _),
+            uID: ICON_ID,
+            uFlags: NIF_INFO,
+            ..Default::default()
+        };
+        // One short of the fields, so each keeps its end mark.
+        for (d, s) in data.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
+            *d = s;
+        }
+        for (d, s) in data.szInfo.iter_mut().zip(body.encode_utf16().take(255)) {
+            *d = s;
+        }
+        // SAFETY: `data` is a fully initialised NOTIFYICONDATAW for this process's icon.
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
     }
 
     pub fn remove_icon() {
@@ -627,6 +685,8 @@ mod win {
                 WM_LBUTTONUP => send(TrayCmd::Toggle),
                 WM_MBUTTONUP => send(TrayCmd::PlayPause),
                 WM_RBUTTONUP => show_menu(hwnd),
+                // NIN_BALLOONUSERCLICK.
+                0x405 => send(TrayCmd::Open),
                 _ => {}
             }
             return LRESULT(0);
@@ -724,11 +784,16 @@ mod tests {
         let mut s = TrayState::default();
         let labels = |s: &TrayState| menu_items(s).into_iter().filter_map(|(_, l)| l).collect::<Vec<_>>();
         // The Electron app's menu, in its order.
-        let mut all = ["Show/Hide Window", "Maximise/Restore", "Play/Pause", "Next", "Previous", "Mini Player", "Restart App", "Exit"];
+        let mut all = ["Show/Hide Window", "Maximise/Restore", "Play/Pause", "Next", "Previous", "Mini Player", "Check for updates", "Restart App", "Exit"];
         assert_eq!(labels(&s), all);
         s.mini = true;
         all[5] = "Hide Mini Player";
         assert_eq!(labels(&s), all);
+        s.update = TrayUpdate::Ready;
+        assert!(labels(&s).contains(&"Restart to update") && !labels(&s).contains(&"Not now"));
+        s.update = TrayUpdate::CountingDown;
+        assert!(labels(&s).contains(&"Not now"));
+        assert_eq!((cmd_of_item(12), cmd_of_item(13)), (Some(TrayCmd::Update), Some(TrayCmd::NotNow)));
     }
 
     #[test]

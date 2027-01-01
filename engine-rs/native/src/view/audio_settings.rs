@@ -25,7 +25,7 @@ pub(super) fn wired_toggle(id: &str) -> bool {
 }
 
 pub(super) fn wired_value(label: &str) -> bool {
-    matches!(label, "Streaming" | "Output device" | "Crossfade" | "Duration" | "Appearance" | "Usage statistics" | "Device model")
+    matches!(label, "Streaming" | "Output device" | "Crossfade" | "Duration" | "Appearance" | "Usage statistics" | "Device model" | "Update channel" | "Repeat" | "Day")
 }
 
 /// The crossfade mode: `off`, `auto` (the track's own fade-out, else 6 s), `adaptive` (by how the track ends) or
@@ -78,6 +78,18 @@ impl App {
                 };
                 (choices, current)
             }
+            "dd-updchannel" => (
+                pairs(&[("stable", "Stable"), ("nightly", "Nightly")]),
+                super::update_ui::channel().name().into(),
+            ),
+            "dd-updrepeat" => (
+                pairs(&[("daily", "Every day"), ("weekly", "Weekly")]),
+                (if super::update_ui::weekly() { "weekly" } else { "daily" }).into(),
+            ),
+            "dd-updday" => (
+                super::update_ui::DAYS.iter().enumerate().map(|(n, d)| (n.to_string(), crate::i18n::tr(d))).collect(),
+                super::update_ui::weekday().to_string(),
+            ),
             "dd-appearance" => (
                 pairs(&[("dark", "Dark"), ("light", "Light"), ("system", "System")]),
                 crate::prefs::get_str("appearance").unwrap_or_else(|| "dark".into()),
@@ -135,6 +147,15 @@ impl App {
                 crate::prefs::set("streaming_quality", value.into());
             }
             "dd-crossfade" => crate::prefs::set("xf_mode", value.into()),
+            "dd-updchannel" => self.set_update_channel(&value, cx),
+            "dd-updrepeat" => {
+                crate::prefs::set("update_repeat", value.into());
+                self.update_schedule_changed();
+            }
+            "dd-updday" => {
+                crate::prefs::set("update_day", value.parse().unwrap_or(6i64).into());
+                self.update_schedule_changed();
+            }
             "dd-appearance" => crate::prefs::set("appearance", value.into()),
             "dd-telemetry" => self.set_telemetry_level(value, cx),
             "dd-model" => self.set_model(value, cx),
@@ -159,6 +180,9 @@ impl App {
             "Crossfade" => "dd-crossfade",
             "Output device" => "dd-device",
             "Appearance" => "dd-appearance",
+            "Update channel" => "dd-updchannel",
+            "Repeat" => "dd-updrepeat",
+            "Day" => "dd-updday",
             "Usage statistics" => "dd-telemetry",
             "Device model" => "dd-model",
             _ => {

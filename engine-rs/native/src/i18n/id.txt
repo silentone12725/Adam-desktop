@@ -596,3 +596,65 @@
 595|Sembunyikan Folder
 596|Hapus Folder
 597|Ditulis oleh:
+598|Pembaruan
+599|Periksa otomatis
+600|Saat Adam dibuka, dan sekali sehari
+601|Beri tahu saya
+602|Beri tahu bila ada versi baru
+603|Pembaruan terjadwal
+604|Unduh dan pasang pada waktu yang ditentukan, saat Adam menganggur
+605|Saluran pembaruan
+606|Hari
+607|Waktu pembaruan
+608|Versi
+609|Status
+610|Stabil
+611|Nightly
+612|Setiap hari
+613|Mingguan
+614|Senin
+615|Selasa
+616|Rabu
+617|Kamis
+618|Jumat
+619|Sabtu
+620|Minggu
+621|Belum diperiksa
+622|Memeriksa pembaruan…
+623|Adam sudah versi terbaru
+624|Belum ada rilis stabil aplikasi ini
+625|Versi baru tersedia
+626|Versi stabil yang lebih lama tersedia
+627|Diperbarui pada jadwal berikutnya, {}
+628|Mengunduh {}
+629|Versi lama sudah diunduh. Mulai ulang untuk beralih
+630|Siap. Mulai ulang untuk memperbarui
+631|Ditunda sampai {}
+632|Siap. Dipasang setelah {}, saat Adam menganggur
+633|Menunggu Adam menganggur
+634|Mulai ulang dalam {} detik
+635|Pembaruan gagal: {}
+636|Tidak ada koneksi ke GitHub
+637|GitHub tidak menjawab (HTTP {})
+638|Rilis ini tidak punya paket untuk jenis pemasangan ini
+639|build {}
+640|Pembaruan tidak bisa dipasang
+641|Pembaruan yang diunduh telah diubah atau dihapus
+642|Antrean tidak bisa dipulihkan setelah pembaruan
+643|Beberapa berkas di antrean sudah tidak ada
+644|Periksa
+645|Perbarui sekarang
+646|Mulai ulang untuk memperbarui
+647|Buang unduhan
+648|Buka halaman rilis
+649|Jangan sekarang
+650|Nanti
+651|Yang baru
+652|Lanjutkan
+653|Mulai ulang sekarang
+654|Unduhan masih berjalan
+655|Memulai ulang akan menghentikannya; harus dimulai lagi.
+656|Periksa pembaruan
+657|Jam
+658|Menit
+659|AM atau PM

@@ -14,7 +14,33 @@ fn solid(body: &str) -> String {
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="black">{body}</svg>"#)
 }
 
+/// The time wheel's characters, drawn as strokes so they can be squashed (text cannot be).
+fn glyph(c: &str) -> Option<String> {
+    let d = match c {
+        "0" => "M7 2C4 2 2.5 5 2.5 10S4 18 7 18s4.5-3 4.5-8S10 2 7 2Z",
+        "1" => "M4 5.5L8.5 2v16",
+        "2" => "M2.8 6C2.8 3.5 4.6 2 7 2s4.2 1.6 4.2 4c0 1.8-1 3.2-3 5L2.8 18h8.8",
+        "3" => "M3 4.5C4 3 5.3 2 7 2c2.3 0 4 1.4 4 3.7S9.2 9.5 6.5 9.5c2.9 0 5 1.5 5 4.2S9.5 18 7 18c-2 0-3.5-1-4.5-2.5",
+        "4" => "M9.5 18V2L2 13h11",
+        "5" => "M11 2H4L3 10c1-1.3 2.4-2 4-2 2.7 0 4.5 2 4.5 5S9.6 18 7 18c-1.9 0-3.3-.9-4.2-2.3",
+        "6" => "M10.5 3.5C9.7 2.5 8.6 2 7.4 2 4.4 2 2.5 5.3 2.5 11c0 4.5 1.8 7 4.6 7s4.4-2.2 4.4-5-1.7-4.8-4.3-4.8-4.2 1.8-4.6 4",
+        "7" => "M2.5 2h9L6 18",
+        "8" => "M7 2C4.8 2 3.2 3.5 3.2 5.7S4.8 9.5 7 9.5s3.8-1.6 3.8-3.8S9.2 2 7 2ZM7 9.5c-2.6 0-4.5 1.7-4.5 4.2S4.4 18 7 18s4.5-1.8 4.5-4.3S9.6 9.5 7 9.5Z",
+        "9" => "M3.5 16.5c.8 1 1.9 1.5 3.1 1.5 3 0 4.9-3.3 4.9-9 0-4.5-1.8-7-4.6-7S2.5 4.2 2.5 7s1.7 4.8 4.3 4.8 4.2-1.8 4.6-4",
+        "A" => "M2 18L7 2l5 16M3.8 12.5h6.4",
+        "P" => "M3.5 18V2h4.2c2.5 0 4.3 1.8 4.3 4.4s-1.8 4.4-4.3 4.4H3.5",
+        "M" => "M1.8 18V2L7 13l5.2-11v16",
+        _ => return None,
+    };
+    Some(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 20"><path d="{d}" fill="none" stroke="#000" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+    ))
+}
+
 fn source(name: &str) -> Option<String> {
+    if let Some(c) = name.strip_prefix("glyph-") {
+        return glyph(c);
+    }
     if name == "logo" {
         // The Apple Music wordmark, 144 x 27.
         return Some(format!(
@@ -124,7 +150,7 @@ mod tests {
             {
                 let name = &rest[..end];
                 if name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-                    let svg = source(name).unwrap_or_else(|| panic!("{name} draws nothing"));
+                    let svg = source(name).or_else(|| glyph(name)).unwrap_or_else(|| panic!("{name} draws nothing"));
                     assert!(svg.starts_with("<svg"), "{name}");
                     n += 1;
                 }

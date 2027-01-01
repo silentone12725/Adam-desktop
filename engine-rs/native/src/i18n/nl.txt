@@ -596,3 +596,65 @@
 595|Verberg map
 596|Verwijder map
 597|Geschreven door:
+598|Updates
+599|Automatisch controleren
+600|Bij het starten van Adam en eens per dag
+601|Meld het me
+602|Laten weten wanneer er een nieuwe versie is
+603|Geplande updates
+604|Downloaden en installeren op een vast tijdstip, als Adam niets doet
+605|Updatekanaal
+606|Dag
+607|Updatetijd
+608|Versie
+609|Status
+610|Stabiel
+611|Nightly
+612|Elke dag
+613|Wekelijks
+614|Maandag
+615|Dinsdag
+616|Woensdag
+617|Donderdag
+618|Vrijdag
+619|Zaterdag
+620|Zondag
+621|Nog niet gecontroleerd
+622|Zoeken naar updates…
+623|Adam is bijgewerkt
+624|Nog geen stabiele versie van deze app
+625|Er is een nieuwe versie beschikbaar
+626|Er is een oudere stabiele versie beschikbaar
+627|Update op het volgende geplande tijdstip, {}
+628|{} downloaden
+629|Oudere versie gedownload. Herstart om bij te werken en over te stappen
+630|Klaar. Herstart om bij te werken
+631|Uitgesteld tot {}
+632|Klaar. Installeert na {}, als Adam niets doet
+633|Wachten tot Adam niets doet
+634|Herstart over {} seconden
+635|Update mislukt: {}
+636|Geen verbinding met GitHub
+637|GitHub antwoordde niet (HTTP {})
+638|Deze release heeft geen pakket voor dit type installatie
+639|build {}
+640|De update kon niet worden geïnstalleerd
+641|De gedownloade update is gewijzigd of verwijderd
+642|De wachtrij kon na de update niet worden hersteld
+643|Sommige bestanden in de wachtrij zijn er niet meer
+644|Controleren
+645|Nu bijwerken
+646|Herstarten om bij te werken
+647|Download verwijderen
+648|Releasepagina openen
+649|Niet nu
+650|Later
+651|Wat is er nieuw
+652|Doorwerken
+653|Nu herstarten
+654|Er lopen nog downloads
+655|Herstarten stopt ze; ze moeten opnieuw worden gestart.
+656|Zoeken naar updates
+657|Uur
+658|Minuut
+659|AM of PM

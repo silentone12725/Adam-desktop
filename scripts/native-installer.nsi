@@ -157,7 +157,13 @@ Section
   File /r "${STAGE}/*.*"
   WriteUninstaller "$INSTDIR\Uninstall Adam.exe"
   CreateShortcut "$SMPROGRAMS\Adam.lnk" "$INSTDIR\Adam.exe"
-  CreateShortcut "$DESKTOP\Adam.lnk" "$INSTDIR\Adam.exe"
+  ; An update (the app passes /UPDATE) does not bring back a desktop shortcut the user removed.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${If} ${Errors}
+    CreateShortcut "$DESKTOP\Adam.lnk" "$INSTDIR\Adam.exe"
+  ${EndIf}
   WriteRegStr HKCU "${UNKEY}\AdamNative" "DisplayName" "Adam ${VERSION}"
   WriteRegStr HKCU "${UNKEY}\AdamNative" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNKEY}\AdamNative" "DisplayIcon" "$INSTDIR\Adam.exe"

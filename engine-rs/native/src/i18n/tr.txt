@@ -596,3 +596,65 @@
 595|Klasörü Gizle
 596|Klasörü Kaldır
 597|Yazan:
+598|Güncellemeler
+599|Otomatik denetle
+600|Adam açılırken ve günde bir kez
+601|Bana bildir
+602|Yeni sürüm çıkınca haber ver
+603|Zamanlanmış güncellemeler
+604|Belirlenen saatte, Adam boştayken indir ve kur
+605|Güncelleme kanalı
+606|Gün
+607|Güncelleme saati
+608|Sürüm
+609|Durum
+610|Kararlı
+611|Nightly
+612|Her gün
+613|Haftalık
+614|Pazartesi
+615|Salı
+616|Çarşamba
+617|Perşembe
+618|Cuma
+619|Cumartesi
+620|Pazar
+621|Henüz denetlenmedi
+622|Güncellemeler denetleniyor…
+623|Adam güncel
+624|Bu uygulamanın henüz kararlı sürümü yok
+625|Yeni bir sürüm var
+626|Daha eski bir kararlı sürüm var
+627|Bir sonraki zamanlanmış saatte güncellenecek, {}
+628|{} indiriliyor
+629|Eski sürüm indirildi. Geçmek için yeniden başlatın
+630|Hazır. Güncellemek için yeniden başlatın
+631|{} zamanına ertelendi
+632|Hazır. {} sonrasında, Adam boştayken kurulacak
+633|Adam’ın boşta kalması bekleniyor
+634|{} saniye içinde yeniden başlatılacak
+635|Güncelleme başarısız: {}
+636|GitHub’a bağlanılamıyor
+637|GitHub yanıt vermedi (HTTP {})
+638|Bu sürümde bu kurulum türü için paket yok
+639|yapı {}
+640|Güncelleme kurulamadı
+641|İndirilen güncelleme değiştirilmiş veya silinmiş
+642|Güncellemeden sonra sıra geri yüklenemedi
+643|Sıradaki bazı dosyalar artık yok
+644|Denetle
+645|Şimdi güncelle
+646|Güncellemek için yeniden başlat
+647|İndirmeyi sil
+648|Sürüm sayfasını aç
+649|Şimdi değil
+650|Sonra
+651|Yenilikler
+652|Çalışmaya devam et
+653|Şimdi yeniden başlat
+654|İndirmeler sürüyor
+655|Yeniden başlatmak onları durdurur; tekrar başlatılmaları gerekir.
+656|Güncellemeleri denetle
+657|Saat
+658|Dakika
+659|AM veya PM

@@ -596,3 +596,65 @@
 595|Ukryj folder
 596|Usuń folder
 597|Autorzy:
+598|Aktualizacje
+599|Sprawdzaj automatycznie
+600|Po uruchomieniu Adama i raz dziennie
+601|Powiadamiaj mnie
+602|Informuj, gdy dostępna jest nowa wersja
+603|Zaplanowane aktualizacje
+604|Pobieraj i instaluj o ustalonej porze, gdy Adam jest bezczynny
+605|Kanał aktualizacji
+606|Dzień
+607|Godzina aktualizacji
+608|Wersja
+609|Stan
+610|Stabilna
+611|Nightly
+612|Codziennie
+613|Co tydzień
+614|Poniedziałek
+615|Wtorek
+616|Środa
+617|Czwartek
+618|Piątek
+619|Sobota
+620|Niedziela
+621|Jeszcze nie sprawdzano
+622|Sprawdzanie aktualizacji…
+623|Adam jest aktualny
+624|Nie ma jeszcze stabilnej wersji tej aplikacji
+625|Dostępna jest nowa wersja
+626|Dostępna jest starsza stabilna wersja
+627|Aktualizacja o następnej zaplanowanej porze, {}
+628|Pobieranie {}
+629|Pobrano starszą wersję. Uruchom ponownie, aby na nią przejść
+630|Gotowe. Uruchom ponownie, aby zaktualizować
+631|Odłożono do {}
+632|Gotowe. Instalacja po {}, gdy Adam będzie bezczynny
+633|Czekanie, aż Adam będzie bezczynny
+634|Ponowne uruchomienie za {} s
+635|Aktualizacja nie powiodła się: {}
+636|Brak połączenia z GitHubem
+637|GitHub nie odpowiedział (HTTP {})
+638|To wydanie nie ma pakietu dla tego rodzaju instalacji
+639|kompilacja {}
+640|Nie udało się zainstalować aktualizacji
+641|Pobraną aktualizację zmieniono lub usunięto
+642|Nie udało się przywrócić kolejki po aktualizacji
+643|Niektórych plików z kolejki już nie ma
+644|Sprawdź
+645|Aktualizuj teraz
+646|Uruchom ponownie, aby zaktualizować
+647|Odrzuć pobrane
+648|Otwórz stronę wydania
+649|Nie teraz
+650|Później
+651|Co nowego
+652|Pracuj dalej
+653|Uruchom ponownie teraz
+654|Pobieranie wciąż trwa
+655|Ponowne uruchomienie je przerwie; trzeba je będzie zacząć od nowa.
+656|Sprawdź aktualizacje
+657|Godzina
+658|Minuta
+659|AM lub PM

@@ -19,6 +19,11 @@ IMAGE=adam-build:22.04
 WORK="$REPO/.native-build"
 OUT="$REPO/dist/native/linux"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/engine-rs/native/Cargo.toml" | head -1)
+# Compiled into the app (the container has no git): which updates it follows, and what it was built from.
+CHANNEL="${ADAM_CHANNEL:-nightly}"
+BUILD=$(cat "$REPO/engine-rs/native/BUILD_NUMBER")
+COMMIT=$(git -C "$REPO" rev-parse --short HEAD)
+BUILT_DAY=$(date -u +%Y-%m-%d)
 
 podman image exists "$IMAGE" || podman build -t "$IMAGE" - < "$REPO/scripts/native-build.Containerfile"
 mkdir -p "$WORK/target" "$WORK/cargo" "$WORK/drm" "$WORK/ssl"
@@ -27,7 +32,8 @@ hybris=()
 [ -z "${LIBHYBRIS_SRC:-}" ] || hybris=(-v "$(realpath "$LIBHYBRIS_SRC"):/hyb:ro")
 
 # shellcheck disable=SC2016 # expanded inside the container
-podman run --rm "${hybris[@]}" -v "$REPO:/src:ro" -v "$WORK:/work" -e ADAM_VERSION="$VERSION" "$IMAGE" bash -euc '
+podman run --rm "${hybris[@]}" -v "$REPO:/src:ro" -v "$WORK:/work" -e ADAM_VERSION="$VERSION" \
+    -e ADAM_CHANNEL="$CHANNEL" -e ADAM_COMMIT="$COMMIT" -e ADAM_BUILD_DATE="$BUILT_DAY" "$IMAGE" bash -euc '
     export CARGO_HOME=/work/cargo CARGO_TARGET_DIR=/work/target
     cd /src/engine-rs/native
     cargo build --release --locked
@@ -65,7 +71,7 @@ install -m755 "$(dirname "$FFMPEG")/ffprobe" "$OUT/ffmpeg/ffprobe"
 cp "$WORK/ssl/"* "$OUT/openssl-fallback/"
 cp "$REPO/scripts/openssl-fallback-NOTICE.txt" "$OUT/openssl-fallback/NOTICE.txt"
 cp "$REPO/electron/icon.png" "$OUT/icon.png"
-printf 'version=%s\ncommit=%s\nbuilt=%s\n' "$VERSION" "$(git -C "$REPO" rev-parse --short HEAD)" \
+printf 'version=%s\nbuild=%s\nchannel=%s\ncommit=%s\nbuilt=%s\n' "$VERSION" "$BUILD" "$CHANNEL" "$COMMIT" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/BUILD_INFO"
 # A personal Apple session must never be packaged.
 leak=$(find "$OUT" \( -name MUSIC_TOKEN -o -name STOREFRONT_ID -o -name mpl_db -o -name adi.pb \) -print -quit)

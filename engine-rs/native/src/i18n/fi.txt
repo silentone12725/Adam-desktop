@@ -596,3 +596,65 @@
 595|Piilota kansio
 596|Poista kansio
 597|Tekijät:
+598|Päivitykset
+599|Tarkista automaattisesti
+600|Kun Adam käynnistyy ja kerran päivässä
+601|Ilmoita minulle
+602|Kerro, kun uusi versio on saatavilla
+603|Ajastetut päivitykset
+604|Lataa ja asenna määräaikaan, kun Adam on jouten
+605|Päivityskanava
+606|Päivä
+607|Päivitysaika
+608|Versio
+609|Tila
+610|Vakaa
+611|Nightly
+612|Joka päivä
+613|Viikoittain
+614|Maanantai
+615|Tiistai
+616|Keskiviikko
+617|Torstai
+618|Perjantai
+619|Lauantai
+620|Sunnuntai
+621|Ei vielä tarkistettu
+622|Etsitään päivityksiä…
+623|Adam on ajan tasalla
+624|Sovelluksesta ei ole vielä vakaata versiota
+625|Uusi versio on saatavilla
+626|Vanhempi vakaa versio on saatavilla
+627|Päivitys seuraavana ajastettuna aikana, {}
+628|Ladataan {}
+629|Vanhempi versio ladattu. Vaihda käynnistämällä uudelleen
+630|Valmis. Päivitä käynnistämällä uudelleen
+631|Siirretty: {}
+632|Valmis. Asennetaan jälkeen {}, kun Adam on jouten
+633|Odotetaan, että Adam on jouten
+634|Käynnistyy uudelleen {} sekunnin kuluttua
+635|Päivitys epäonnistui: {}
+636|Ei yhteyttä GitHubiin
+637|GitHub ei vastannut (HTTP {})
+638|Julkaisussa ei ole pakettia tälle asennustavalle
+639|koontiversio {}
+640|Päivitystä ei voitu asentaa
+641|Ladattua päivitystä on muutettu tai se on poistettu
+642|Jonoa ei voitu palauttaa päivityksen jälkeen
+643|Joitakin jonon tiedostoja ei enää ole
+644|Tarkista
+645|Päivitä nyt
+646|Päivitä käynnistämällä uudelleen
+647|Hylkää lataus
+648|Avaa julkaisusivu
+649|Ei nyt
+650|Myöhemmin
+651|Uutta
+652|Jatka työtä
+653|Käynnistä uudelleen nyt
+654|Latauksia on yhä käynnissä
+655|Uudelleenkäynnistys keskeyttää ne; ne on aloitettava uudelleen.
+656|Tarkista päivitykset
+657|Tunti
+658|Minuutti
+659|AM tai PM

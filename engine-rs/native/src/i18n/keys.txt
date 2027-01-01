@@ -596,3 +596,65 @@ Unblur Thumbnails
 Hide Folder
 Remove Folder
 Written by:
+Updates
+Check automatically
+When Adam starts, and once a day
+Notify me
+Say when a new version is available
+Scheduled updates
+Download and install at a set time, when Adam is idle
+Update channel
+Day
+Update time
+Version
+Status
+Stable
+Nightly
+Every day
+Weekly
+Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday
+Sunday
+Not checked yet
+Checking for updates…
+Adam is up to date
+No stable release of this app yet
+A new version is available
+An older stable version is available
+Updates at the next scheduled time, {}
+Downloading {}
+Older version downloaded. Restart to update to switch
+Ready. Restart to update
+Postponed until {}
+Ready. Installs after {}, when Adam is idle
+Waiting until Adam is idle
+Restarting in {} seconds
+Update failed: {}
+No connection to GitHub
+GitHub did not answer (HTTP {})
+This release has no package for this kind of install
+build {}
+The update could not be installed
+The downloaded update was changed or removed
+The queue could not be restored after the update
+Some files in the queue are no longer there
+Check
+Update now
+Restart to update
+Discard download
+Open release page
+Not now
+Later
+What’s new
+Keep working
+Restart now
+Downloads are still running
+Restarting stops them; they must be started again.
+Check for updates
+Hour
+Minute
+AM or PM

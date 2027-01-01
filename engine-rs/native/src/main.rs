@@ -30,6 +30,7 @@ mod social;
 mod telemetry;
 mod theme;
 mod tray;
+mod update;
 mod view;
 mod wallpaper;
 mod web_signin;

@@ -596,3 +596,65 @@
 595|Masquer le dossier
 596|Retirer le dossier
 597|Écrit par :
+598|Mises à jour
+599|Rechercher automatiquement
+600|Au démarrage d’Adam, puis une fois par jour
+601|M’avertir
+602|Signaler quand une nouvelle version est disponible
+603|Mises à jour programmées
+604|Télécharger et installer à une heure fixée, quand Adam est inactif
+605|Canal de mise à jour
+606|Jour
+607|Heure de mise à jour
+608|Version
+609|État
+610|Stable
+611|Nightly
+612|Tous les jours
+613|Chaque semaine
+614|Lundi
+615|Mardi
+616|Mercredi
+617|Jeudi
+618|Vendredi
+619|Samedi
+620|Dimanche
+621|Pas encore recherché
+622|Recherche de mises à jour…
+623|Adam est à jour
+624|Aucune version stable de cette application pour l’instant
+625|Une nouvelle version est disponible
+626|Une version stable plus ancienne est disponible
+627|Mise à jour à la prochaine heure programmée, {}
+628|Téléchargement de {}
+629|Ancienne version téléchargée. Redémarrez pour mettre à jour et changer
+630|Prêt. Redémarrez pour mettre à jour
+631|Reporté à {}
+632|Prêt. Installation après {}, quand Adam sera inactif
+633|En attente qu’Adam soit inactif
+634|Redémarrage dans {} secondes
+635|Échec de la mise à jour : {}
+636|Pas de connexion à GitHub
+637|GitHub n’a pas répondu (HTTP {})
+638|Cette version n’a pas de paquet pour ce type d’installation
+639|build {}
+640|La mise à jour n’a pas pu être installée
+641|La mise à jour téléchargée a été modifiée ou supprimée
+642|La file d’attente n’a pas pu être restaurée après la mise à jour
+643|Certains fichiers de la file d’attente n’existent plus
+644|Rechercher
+645|Mettre à jour
+646|Redémarrer pour mettre à jour
+647|Supprimer le téléchargement
+648|Ouvrir la page de la version
+649|Pas maintenant
+650|Plus tard
+651|Nouveautés
+652|Continuer
+653|Redémarrer maintenant
+654|Des téléchargements sont en cours
+655|Redémarrer les interrompt ; il faudra les relancer.
+656|Rechercher des mises à jour
+657|Heure
+658|Minute
+659|AM ou PM

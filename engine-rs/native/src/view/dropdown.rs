@@ -18,7 +18,7 @@ pub(super) struct Dropdown {
     /// Which dropdown is open.
     pub(super) open: Option<&'static str>,
     /// Where each button was last drawn, so the menu can hang under it.
-    at: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
+    pub(super) at: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
 }
 
 /// The choices of one dropdown: (value, label).

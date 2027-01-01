@@ -596,3 +596,65 @@
 595|Oculta la carpeta
 596|Elimina la carpeta
 597|Escrita per:
+598|Actualitzacions
+599|Cerca automàticament
+600|En obrir l’Adam i un cop al dia
+601|Avisa’m
+602|Avisa quan hi hagi una versió nova
+603|Actualitzacions programades
+604|Baixa i instal·la a una hora fixada, quan l’Adam estigui inactiu
+605|Canal d’actualització
+606|Dia
+607|Hora d’actualització
+608|Versió
+609|Estat
+610|Estable
+611|Nightly
+612|Cada dia
+613|Cada setmana
+614|Dilluns
+615|Dimarts
+616|Dimecres
+617|Dijous
+618|Divendres
+619|Dissabte
+620|Diumenge
+621|Encara no s’ha cercat
+622|S’estan cercant actualitzacions…
+623|L’Adam està al dia
+624|Encara no hi ha cap versió estable d’aquesta aplicació
+625|Hi ha una versió nova disponible
+626|Hi ha una versió estable anterior disponible
+627|S’actualitzarà a la pròxima hora programada, {}
+628|S’està baixant {}
+629|Versió anterior baixada. Reinicia per actualitzar i canviar
+630|A punt. Reinicia per actualitzar
+631|Ajornat fins a {}
+632|A punt. S’instal·larà després de {}, quan l’Adam estigui inactiu
+633|S’espera que l’Adam estigui inactiu
+634|Es reiniciarà d’aquí a {} segons
+635|Ha fallat l’actualització: {}
+636|Sense connexió amb GitHub
+637|GitHub no ha respost (HTTP {})
+638|Aquesta versió no té cap paquet per a aquest tipus d’instal·lació
+639|compilació {}
+640|No s’ha pogut instal·lar l’actualització
+641|L’actualització baixada s’ha modificat o eliminat
+642|No s’ha pogut restaurar la cua després de l’actualització
+643|Alguns fitxers de la cua ja no hi són
+644|Cerca
+645|Actualitza ara
+646|Reinicia per actualitzar
+647|Descarta la baixada
+648|Obre la pàgina de la versió
+649|Ara no
+650|Més tard
+651|Novetats
+652|Continua treballant
+653|Reinicia ara
+654|Encara hi ha baixades en curs
+655|Reiniciar les atura; caldrà tornar-les a començar.
+656|Cerca actualitzacions
+657|Hora
+658|Minut
+659|AM o PM

@@ -596,3 +596,65 @@
 595|Skrýt složku
 596|Odebrat složku
 597|Autoři:
+598|Aktualizace
+599|Kontrolovat automaticky
+600|Po spuštění Adama a jednou denně
+601|Upozorňovat mě
+602|Dát vědět, když je k dispozici nová verze
+603|Naplánované aktualizace
+604|Stáhnout a nainstalovat v určený čas, když Adam nic nedělá
+605|Kanál aktualizací
+606|Den
+607|Čas aktualizace
+608|Verze
+609|Stav
+610|Stabilní
+611|Nightly
+612|Každý den
+613|Každý týden
+614|Pondělí
+615|Úterý
+616|Středa
+617|Čtvrtek
+618|Pátek
+619|Sobota
+620|Neděle
+621|Zatím nezkontrolováno
+622|Hledání aktualizací…
+623|Adam je aktuální
+624|Zatím žádná stabilní verze této aplikace
+625|Je k dispozici nová verze
+626|Je k dispozici starší stabilní verze
+627|Aktualizace v příští naplánovaný čas, {}
+628|Stahování {}
+629|Starší verze stažena. Přejdete na ni restartem
+630|Připraveno. Restartujte pro aktualizaci
+631|Odloženo na {}
+632|Připraveno. Nainstaluje se po {}, až Adam nebude nic dělat
+633|Čeká se, až Adam nebude nic dělat
+634|Restart za {} s
+635|Aktualizace selhala: {}
+636|Žádné připojení ke GitHubu
+637|GitHub neodpověděl (HTTP {})
+638|Toto vydání nemá balíček pro tento typ instalace
+639|sestavení {}
+640|Aktualizaci se nepodařilo nainstalovat
+641|Stažená aktualizace byla změněna nebo odstraněna
+642|Frontu se po aktualizaci nepodařilo obnovit
+643|Některé soubory z fronty už neexistují
+644|Zkontrolovat
+645|Aktualizovat teď
+646|Restartovat a aktualizovat
+647|Zahodit stažené
+648|Otevřít stránku vydání
+649|Teď ne
+650|Později
+651|Co je nového
+652|Pokračovat v práci
+653|Restartovat teď
+654|Stahování stále běží
+655|Restart je zastaví; bude nutné je spustit znovu.
+656|Zkontrolovat aktualizace
+657|Hodina
+658|Minuta
+659|AM nebo PM

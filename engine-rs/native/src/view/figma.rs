@@ -3268,6 +3268,8 @@ impl App {
             root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
         }
         root = root.children(self.notice_layer(cx).map(|l| gpui::deferred(l).with_priority(9)));
+        root = root.child(super::update_ui::input_watch());
+        root = root.children(self.update_banner(cx).map(|b| gpui::deferred(b).with_priority(8)));
         root.children(self.toast.clone().map(|t| toast_pill(t, BAR_RESERVE)))
     }
 
@@ -3633,6 +3635,16 @@ impl App {
         // The open Settings dropdown floats above the sheet.
         let root = match self.drop_layer(cx) {
             Some(l) => root.child(gpui::deferred(l).with_priority(6)),
+            None => root,
+        };
+        let root = root.child(super::update_ui::input_watch());
+        let root = match self.update_banner(cx) {
+            Some(b) => root.child(gpui::deferred(b).with_priority(8)),
+            None => root,
+        };
+        // The update time's wheel floats above the Settings sheet.
+        let root = match self.wheel_layer(window, cx) {
+            Some(l) => root.child(gpui::deferred(l).with_priority(10)),
             None => root,
         };
         // Clear of the player bar.

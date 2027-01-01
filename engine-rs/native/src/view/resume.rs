@@ -86,6 +86,36 @@ impl Saved {
     }
 }
 
+fn update_file() -> std::path::PathBuf {
+    file().with_file_name("update-resume.json")
+}
+
+/// The update restart's queue is back.
+pub(super) fn update_restored() {
+    crate::prefs::remove("update_restore");
+    let _ = std::fs::remove_file(update_file());
+}
+
+/// `s` without the local files that are gone. When the song it stopped at is one, the next is chosen, at its start.
+fn without_missing(mut s: Saved, exists: impl Fn(&std::path::Path) -> bool) -> (Option<Saved>, usize) {
+    let there = |i: &Item| crate::local::path_of(&i.id).is_none_or(&exists);
+    let missing = s.queue.iter().filter(|i| !there(i)).count();
+    if missing == 0 {
+        return (Some(s), 0);
+    }
+    let before = s.queue[..s.pos].iter().filter(|i| there(i)).count();
+    let current_gone = !there(&s.queue[s.pos]);
+    s.queue.retain(there);
+    if s.queue.is_empty() {
+        return (None, missing);
+    }
+    s.pos = before.min(s.queue.len() - 1);
+    if current_gone {
+        s.position_ms = 0;
+    }
+    (Some(s), missing)
+}
+
 pub fn enabled() -> bool {
     crate::prefs::get_bool("resume", false)
 }
@@ -98,9 +128,10 @@ pub fn forget() {
 impl App {
     /// What to save now: None when Resume is off or nothing has been played.
     fn resume_snapshot(&self) -> Option<Saved> {
-        if !enabled() || self.now.is_none() {
-            return None;
-        }
+        enabled().then(|| self.snapshot()).flatten()
+    }
+
+    fn snapshot(&self) -> Option<Saved> {
         let n = self.now.as_ref()?;
         // The queue entry that is playing must be the one shown, else the saved position would name another song.
         if self.queue.get(self.queue_pos).is_none_or(|i| i.id != n.id) {
@@ -141,6 +172,35 @@ impl App {
         }
     }
 
+    /// The session an update restart puts back, whether or not "Resume on launch" is on.
+    pub(super) fn save_resume_for_update(&self) {
+        let _ = std::fs::remove_file(update_file());
+        if let Some(s) = self.snapshot() {
+            s.write_to(&update_file());
+        }
+    }
+
+    /// What an update restart saved. It is tried twice; after that the file is set aside and Adam starts as usual.
+    fn update_session(&mut self, cx: &mut Context<Self>) -> Option<Saved> {
+        let tries = crate::prefs::get_i64("update_restore", 0);
+        if tries == 0 {
+            return None;
+        }
+        if tries > 2 {
+            crate::prefs::remove("update_restore");
+            let _ = std::fs::rename(update_file(), update_file().with_extension("failed"));
+            self.show_toast(crate::i18n::tr("The queue could not be restored after the update"), cx);
+            return None;
+        }
+        crate::prefs::set("update_restore", (tries + 1).into());
+        let s = Saved::read_from(&update_file())?;
+        let (s, missing) = without_missing(s, std::path::Path::exists);
+        if missing > 0 {
+            self.show_toast(crate::i18n::tr("Some files in the queue are no longer there"), cx);
+        }
+        s
+    }
+
     /// Drops the saved session and keeps this run from saving it again.
     pub(super) fn forget_resume(&mut self) {
         self.fresh_start = true;
@@ -150,10 +210,12 @@ impl App {
     /// Puts back what the last run left: the queue and the song, paused at its position. Nothing starts playing; the
     /// first press of Play opens the song and seeks to the saved position.
     pub(super) fn restore_resume(&mut self, cx: &mut Context<Self>) {
-        if !enabled() || !self.signed_in {
-            return;
-        }
-        let Some(s) = Saved::read_from(&file()) else { return };
+        let saved = match self.update_session(cx) {
+            Some(s) => Some(s),
+            None if enabled() && self.signed_in => Saved::read_from(&file()),
+            None => None,
+        };
+        let Some(s) = saved else { return };
         let item = s.queue[s.pos].clone();
         self.queue = s.queue;
         self.queue_pos = s.pos;

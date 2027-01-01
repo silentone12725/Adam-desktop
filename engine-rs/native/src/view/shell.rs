@@ -19,7 +19,7 @@ use super::{App, Now};
 use crate::instance::{self, Msg};
 use crate::links::{self, Action};
 use crate::load::{self, Source};
-use crate::tray::{Tray, TrayCmd, TrayState};
+use crate::tray::{Tray, TrayCmd, TrayState, TrayUpdate};
 use bad_apple_ampapi::pages::Item;
 
 /// Keeps the app alive while no window shows it.
@@ -164,6 +164,14 @@ pub fn launch(start: Source, cx: &mut GpuiApp, asked_for: Vec<Msg>) {
         // Hidden from the start: the tray, or a second launch, shows it.
         return;
     }
+    // An update restart brings the mini player back where it was up.
+    if crate::prefs::get_bool("update_mini", false) {
+        crate::prefs::remove("update_mini");
+        if app.read(cx).now.is_some() {
+            app.update(cx, |a, cx| a.tray_mini(cx));
+            return;
+        }
+    }
     open_main(&app, cx);
 }
 
@@ -268,6 +276,22 @@ impl App {
                 }
             }
             TrayCmd::Mini => self.tray_mini(cx),
+            TrayCmd::Open => self.show_main(cx),
+            TrayCmd::NotNow => self.update_not_now(cx),
+            TrayCmd::Update => {
+                if self.upd.machine.ready.is_some() {
+                    self.update_restart(cx);
+                    if self.upd.asking {
+                        self.show_main(cx);
+                    }
+                } else {
+                    // The result shows in Settings.
+                    self.update_check(crate::update::state::By::Check, cx);
+                    self.settings = Some(0);
+                    self.refresh_settings(cx);
+                    self.show_main(cx);
+                }
+            }
             TrayCmd::Restart => {
                 // A restart asked for starts fresh, without "resume from" on the way back.
                 self.forget_resume();
@@ -308,6 +332,11 @@ impl App {
         let Some(t) = &self.desk.tray else { return };
         let state = TrayState {
             mini: self.mini_showing(),
+            update: match (self.upd.countdown_left(), &self.upd.machine.ready) {
+                (Some(_), _) => TrayUpdate::CountingDown,
+                (None, Some(_)) => TrayUpdate::Ready,
+                (None, None) => TrayUpdate::Check,
+            },
             tooltip: self
                 .now
                 .as_ref()
@@ -335,6 +364,10 @@ impl App {
                 .detach();
             }
         }
+    }
+
+    pub(super) fn mini_up(&self) -> bool {
+        self.desk.mini.is_some()
     }
 
     pub(super) fn desk_window_hidden(&self) -> bool {
