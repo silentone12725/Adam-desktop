@@ -1649,8 +1649,8 @@ pub fn storefront() -> String {
 
 /// The developer token and the Music-User-Token, for the engine's playback requests.
 /// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
-/// The catalog album a song is on, read from the song's own web link.
-pub fn album_of_song(id: &str) -> Option<String> {
+/// A catalog song's metadata.
+fn song_attributes(id: &str) -> Option<Value> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -1659,8 +1659,19 @@ pub fn album_of_song(id: &str) -> Option<String> {
     let dev = dev_token(&api, &ctx);
     let path = format!("/v1/catalog/{}/songs/{id}", storefront());
     let body = api.get_raw(&ctx, &path, &[("l", lang())], &dev, "").ok()?;
-    let song: Value = serde_json::from_slice(&body).ok()?;
-    crate::view::album_of_url(song["data"][0]["attributes"]["url"].as_str()?)
+    let mut song: Value = serde_json::from_slice(&body).ok()?;
+    // Not indexing: a mutable index panics when the answer holds no song.
+    song.pointer_mut("/data/0/attributes").map(Value::take)
+}
+
+/// The catalog album a song is on, read from the song's own web link.
+pub fn album_of_song(id: &str) -> Option<String> {
+    crate::view::album_of_url(song_attributes(id)?["url"].as_str()?)
+}
+
+/// The name of the album a song is on.
+pub fn album_name_of_song(id: &str) -> Option<String> {
+    song_attributes(id)?["albumName"].as_str().filter(|a| !a.is_empty()).map(str::to_owned)
 }
 
 /// Autoplay, as the web player does it: Apple makes a station from the songs given (comma-separated catalog ids) and

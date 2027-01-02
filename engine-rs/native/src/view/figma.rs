@@ -5533,6 +5533,9 @@ enum LyricRow {
     Gap(i64, i64),
 }
 
+/// How long the lyrics stay where the listener scrolled them before they follow the song again.
+const LYRIC_HOLD: std::time::Duration = std::time::Duration::from_secs(4);
+
 impl App {
     /// The lyrics, drawn like the web player: big bold lines, the line being sung lit word by word (each syllable
     /// fills as it is sung), the others dimmed and blurred by distance, three dots in the silent stretches.
@@ -5546,6 +5549,7 @@ impl App {
         let now_ms = self.now.as_ref().map_or(0, |n| n.live_pos());
         self.lyric_moving = false;
         if self.lyrics.is_empty() {
+            self.lyric_held = None;
             let msg = match (self.now.is_some(), self.lyrics_state) {
                 (false, _) => "Nothing is playing",
                 (_, 1) => "Loading lyrics…",
@@ -5587,9 +5591,11 @@ impl App {
                     .position(|r| matches!(r, LyricRow::Line(i) if Some(*i) == cur_line))
             });
 
-        // Glide so that the current row sits near the top, like the web player.
+        // Glide so that the current row sits near the top, like the web player, unless the listener is reading
+        // elsewhere.
+        let reading = self.lyric_held.is_some_and(|at| at.elapsed() < LYRIC_HOLD);
         if let Some(cr) = cur_row {
-            if let Some(rb) = self.lyric_scroll.bounds_for_item(cr) {
+            if !reading && let Some(rb) = self.lyric_scroll.bounds_for_item(cr) {
                 // Row bounds are the layout positions, without the scroll offset, so the offset that puts this row
                 // 18% down the view is absolute; ease towards it and stop once there.
                 let view = self.lyric_scroll.bounds();
@@ -5623,6 +5629,10 @@ impl App {
             .map_or(0., |d| d.as_secs_f32());
         let mut body = body
             .track_scroll(&self.lyric_scroll)
+            .on_scroll(cx.listener(|app, _, _, cx| {
+                app.lyric_held = Some(std::time::Instant::now());
+                cx.notify();
+            }))
             .pt(px(look.pad_top))
             .pb(px(look.pad_bottom));
         for (ri, row) in rows.iter().enumerate() {
@@ -5724,6 +5734,7 @@ impl App {
                     let start = line.start;
                     let mut el = el.on_click(cx.listener(move |app, _, _, cx| {
                         if start >= 0 {
+                            app.lyric_held = None;
                             app.seek_to(start, cx);
                         }
                     }));

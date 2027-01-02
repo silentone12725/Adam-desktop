@@ -106,6 +106,72 @@ fn lyrics_panel_draws_every_moment_of_a_song(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn scrolled_lyrics_stay_put_until_the_hold_ends(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1200.), px(700.)));
+    app.update(cx, |app, cx| {
+        app.lyrics = (0..60)
+            .map(|i| crate::load::LyricLine { start: i * 1000, end: i * 1000 + 900, ..Default::default() })
+            .collect();
+        app.lyrics_state = 2;
+        app.panel = 2;
+        app.now = Some(super::Now {
+            id: "1".into(),
+            name: "n".into(),
+            subtitle: String::new(),
+            art: None,
+            playing: false,
+            pos_ms: 30_000,
+            seeking: None,
+            pos_at: std::time::Instant::now(),
+            len_ms: 60_000,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let offset = |cx: &mut gpui::VisualTestContext| app.read_with(cx, |a, _| f32::from(a.lyric_scroll.offset().y));
+    let redraw = |cx: &mut gpui::VisualTestContext| {
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    // The wheel over the panel, as a listener would: the list moves and is then left where it is.
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(cx);
+    }
+    let followed = offset(cx);
+    let at = app.read_with(cx, |a, _| a.lyric_scroll.bounds().center());
+    let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(120.)));
+    cx.simulate_event(gpui::ScrollEvent { position: at, delta, ..Default::default() });
+    cx.run_until_parked();
+    let moved = offset(cx);
+    assert!(moved > followed, "scrolled back: {followed} to {moved}");
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(cx);
+    }
+    assert_eq!(offset(cx), moved, "the listener's place is kept");
+    app.update(cx, |a, _| {
+        a.lyric_held = None;
+        a.lyric_scroll.set_offset(point(px(0.), px(0.)));
+    });
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        redraw(cx);
+    }
+    assert!(offset(cx) < 0., "then the song is followed again");
+}
+
+#[test]
+fn the_album_comes_from_the_queued_song() {
+    assert_eq!(super::album_name(Some("Alb"), "Ann"), "Alb");
+    assert_eq!(super::album_name(None, "Ann — Old"), "Old");
+    assert_eq!(super::album_name(Some(""), "Ann"), "");
+}
+
 #[test]
 #[ignore]
 fn stations_and_library_albums_have_a_first_track() {

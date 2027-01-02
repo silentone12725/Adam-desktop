@@ -353,6 +353,8 @@ pub struct App {
     lyric_scroll: gpui::ScrollHandle,
     /// When the lyrics were last drawn: the glide to the sung line goes by the time since.
     lyric_scrolled: std::time::Instant,
+    /// When the listener last scrolled the lyrics; following the song waits a while after that.
+    lyric_held: Option<std::time::Instant>,
     lyric_cur: usize,
     /// The lyrics are still gliding to their place, so the next frame is needed.
     lyric_moving: bool,
@@ -425,6 +427,13 @@ struct SocialState {
     len_ms: i64,
     /// Where the song was last seen, for the play-activity end event.
     pos_ms: i64,
+}
+
+/// The album of the song playing: the queued item's, else the second part of an "Artist — Album" subtitle.
+fn album_name(album: Option<&str>, subtitle: &str) -> String {
+    let album = album.filter(|a| !a.is_empty());
+    let album = album.or_else(|| subtitle.split_once(" — ").map(|(_, a)| a));
+    album.unwrap_or_default().to_owned()
 }
 
 /// What the player bar shows.
@@ -767,6 +776,7 @@ impl App {
             lyrics_state: 0,
             lyric_scroll: Default::default(),
             lyric_scrolled: std::time::Instant::now(),
+            lyric_held: None,
             lyric_cur: usize::MAX,
             lyric_moving: false,
             notice: None,
@@ -1764,7 +1774,10 @@ impl App {
                 track_id: track_path(&n.id),
                 title: n.name.clone(),
                 artist: n.subtitle.split(" — ").next().unwrap_or("").to_owned(),
-                album: n.subtitle.split(" — ").nth(1).unwrap_or("").to_owned(),
+                album: album_name(
+                    self.queue.get(self.queue_pos).filter(|i| i.id == n.id).and_then(|i| i.album.as_deref()),
+                    &n.subtitle,
+                ),
                 art_url: n.art.as_ref().map(|p| format!("file://{}", p.display())),
                 url: n
                     .id
@@ -1930,6 +1943,26 @@ impl App {
         } else {
             self.skip(-1, cx);
         }
+    }
+
+    /// Looks up the album of a queued song that came without one, for the media controls and scrobbling.
+    fn fetch_album(&mut self, item: &Item, cx: &mut Context<Self>) {
+        if item.album.as_deref().is_some_and(|a| !a.is_empty()) {
+            return;
+        }
+        let Some(song) = song_id(item).filter(|_| item.kind.contains("song")) else { return };
+        let id = item.id.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { load::album_name_of_song(&song) }).await;
+            let Some(album) = found else { return };
+            let _ = this.update(cx, |app, cx| {
+                for queued in app.queue.iter_mut().filter(|i| i.id == id) {
+                    queued.album = Some(album.clone());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// The song finished: repeat it, or go on to the next.
@@ -2203,6 +2236,7 @@ impl App {
         cx.notify();
         self.describe_local(item, cx);
         self.fetch_cover(item, cx);
+        self.fetch_album(item, cx);
         let item = item.clone();
         let target = opens(&item);
         cx.spawn(async move |this, cx| {

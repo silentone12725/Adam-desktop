@@ -200,6 +200,7 @@ impl App {
         });
         cx.notify();
         self.fetch_cover(&item, cx);
+        self.fetch_album(&item, cx);
         if let Some(song) = song_id(&item) {
             let gen_id = self.play_gen;
             cx.spawn(async move |this, cx| {
