@@ -71,8 +71,13 @@ windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 
 
+# Full debug info made each build of the app about 1.5 GB. Line tables keep file and line in crash traces.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [dev-dependencies]
 tempfile = "3"
